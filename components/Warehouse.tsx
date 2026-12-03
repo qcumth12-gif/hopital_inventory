@@ -3,6 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Camera } from "lucide-react";
+import { BarcodeCamera } from "./BarcodeCamera";
 import { PageHeader } from "./PageHeader";
 import { getLiff, waitForLine } from "./layout/LineProfile";
 
@@ -16,6 +18,11 @@ type Movement = {
   productName: string; quantity: number; balanceAfter?: number; reference?: string;
 };
 type Mode = "stock" | "products" | "receive" | "withdraw" | "users" | "scan" | "transactions";
+type ScanTarget =
+  | { kind: "lookup" }
+  | { kind: "selectProduct" }
+  | { kind: "newProductBarcode" }
+  | { kind: "registerProductBarcode"; productId: string };
 
 function playScanTone(audio: AudioContext | null) {
   if (!audio || audio.state !== "running") return;
@@ -123,6 +130,11 @@ export function Warehouse({ mode }: { mode: Mode }) {
   const [editing, setEditing] = useState<User>();
   const [editingProduct, setEditingProduct] = useState<Product>();
   const [receiveCreateNew, setReceiveCreateNew] = useState(false);
+  const [selectedProductId, setSelectedProductId] = useState("");
+  const [newBarcode, setNewBarcode] = useState("");
+  const [scanInput, setScanInput] = useState("");
+  const [registerBarcodes, setRegisterBarcodes] = useState<Record<string, string>>({});
+  const [scanTarget, setScanTarget] = useState<ScanTarget>();
   const [preview, setPreview] = useState<{ url: string; name: string; download?: string }>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -198,6 +210,7 @@ export function Warehouse({ mode }: { mode: Mode }) {
       form.reset();
       setEditing(undefined);
       setEditingProduct(undefined);
+      setSelectedProductId("");
       if (action === "withdrawStock" && selected && fields.productId === selected.productId &&
           typeof result.transaction?.balanceAfter === "number") {
         setSelected({ ...selected, quantity: result.transaction.balanceAfter });
@@ -205,6 +218,38 @@ export function Warehouse({ mode }: { mode: Mode }) {
       setNotice("บันทึกเรียบร้อย");
       await reload();
     });
+  }
+
+  async function lookupBarcodeByCode(barcode: string) {
+    await run(async () => {
+      setPreview(undefined);
+      setSelected(undefined);
+      setSelected((await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item);
+      playScanTone(scanAudio.current);
+    });
+  }
+
+  function handleCameraDetected(code: string) {
+    const target = scanTarget;
+    setScanTarget(undefined);
+    if (!target) return;
+    if (target.kind === "lookup") {
+      setScanInput(code);
+      void lookupBarcodeByCode(code);
+    } else if (target.kind === "selectProduct") {
+      void run(async () => {
+        const { item } = await callWarehouse<{ item: Product }>("lookupBarcode", { barcode: code });
+        setSelectedProductId(item.productId);
+        playScanTone(scanAudio.current);
+        setNotice(`เลือกสินค้า: ${item.productName}`);
+      });
+    } else if (target.kind === "newProductBarcode") {
+      setNewBarcode(code);
+      setNotice(`สแกนบาร์โค้ดแล้ว: ${code}`);
+    } else if (target.kind === "registerProductBarcode") {
+      setRegisterBarcodes((prev) => ({ ...prev, [target.productId]: code }));
+      setNotice(`สแกนบาร์โค้ดแล้ว: ${code} — กด "ผูกรหัสเดิม" เพื่อบันทึก`);
+    }
   }
 
   async function showPhoto(product: Product) {
@@ -294,7 +339,12 @@ export function Warehouse({ mode }: { mode: Mode }) {
                 reference: data.reference,
                 requestId: crypto.randomUUID(),
               });
+              const barcodeValue = newBarcode.trim();
+              if (barcodeValue) {
+                await callWarehouse("registerBarcode", { productId: item.productId, barcode: barcodeValue });
+              }
               form.reset();
+              setNewBarcode("");
               setReceiveCreateNew(false);
               setNotice(`สร้างสินค้า ${item.productName} (${item.sku}) และรับเข้าเรียบร้อย`);
               await reload();
@@ -307,26 +357,37 @@ export function Warehouse({ mode }: { mode: Mode }) {
               <label>SKU (ไม่บังคับ)<input name="sku" maxLength={80} placeholder="เว้นว่างเพื่อสร้างอัตโนมัติ" /></label>
               <label>จำนวนที่รับเข้า<input type="number" name="quantity" min="1" step="1" required /></label>
               <label>เลขอ้างอิง<input name="reference" maxLength={160} /></label>
+              <label>บาร์โค้ดที่มีอยู่ (ไม่บังคับ)<input value={newBarcode} onChange={e => setNewBarcode(e.target.value)} maxLength={100} placeholder="สแกนหรือกรอกเลขบาร์โค้ด" /></label>
             </div>
-            <button className="button primary" disabled={busy}>สร้างสินค้าและบันทึกรับเข้า</button>
+            <div className="toolbar">
+              <button className="button primary" disabled={busy}>สร้างสินค้าและบันทึกรับเข้า</button>
+              <button type="button" className="button ghost" disabled={busy} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "newProductBarcode" }); }}>
+                <Camera size={18} /> สแกนบาร์โค้ดด้วยกล้อง
+              </button>
+            </div>
           </form>
         ) : (
           <form onSubmit={event => submit(event, "receiveStock")}>
             <div className="form-grid">
-              <label>สินค้า<select name="productId" required defaultValue="">
+              <label>สินค้า<select name="productId" required value={selectedProductId} onChange={e => setSelectedProductId(e.target.value)}>
                 <option value="" disabled>เลือกสินค้า</option>
                 {products.map(p => <option key={p.productId} value={p.productId}>{p.sku} · {p.productName} ({p.baseUnit})</option>)}
               </select></label>
               <label>จำนวน<input type="number" name="quantity" min="1" step="1" required /></label>
               <label>เลขอ้างอิง<input name="reference" maxLength={160} /></label>
             </div>
-            <button className="button primary" disabled={busy}>บันทึกรับเข้า</button>
+            <div className="toolbar">
+              <button className="button primary" disabled={busy}>บันทึกรับเข้า</button>
+              <button type="button" className="button ghost" disabled={busy} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "selectProduct" }); }}>
+                <Camera size={18} /> สแกนบาร์โค้ดเลือกสินค้า
+              </button>
+            </div>
           </form>
         )}
       </>}
       {mode === "withdraw" && <form onSubmit={event => submit(event, "withdrawStock")}>
         <div className="form-grid">
-          <label>สินค้า<select name="productId" required defaultValue="">
+          <label>สินค้า<select name="productId" required value={selectedProductId} onChange={e => setSelectedProductId(e.target.value)}>
             <option value="" disabled>เลือกสินค้าที่ต้องการเบิก</option>
             {products.map(p => (
               <option key={p.productId} value={p.productId} disabled={p.quantity <= 0}>
@@ -337,7 +398,12 @@ export function Warehouse({ mode }: { mode: Mode }) {
           <label>จำนวนที่เบิก<input type="number" name="quantity" min="1" step="1" required /></label>
           <label>ผู้เบิก / แผนก / ผู้ป่วย<input name="reference" maxLength={160} placeholder="ไม่บังคับ" /></label>
         </div>
-        <button className="button primary" disabled={busy || !products.some(p => p.quantity > 0)}>บันทึกเบิกของ</button>
+        <div className="toolbar">
+          <button className="button primary" disabled={busy || !products.some(p => p.quantity > 0)}>บันทึกเบิกของ</button>
+          <button type="button" className="button ghost" disabled={busy || !products.length} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "selectProduct" }); }}>
+            <Camera size={18} /> สแกนบาร์โค้ดเลือกสินค้า
+          </button>
+        </div>
       </form>}
       {mode === "users" && <>
         <form key={editing?.lineUserId ?? "new"} onSubmit={event => submit(event, editing ? "updateUser" : "createUser")}>
@@ -382,18 +448,17 @@ export function Warehouse({ mode }: { mode: Mode }) {
       </p>) : <p>ยังไม่มีประวัติรับเข้า / เบิกออก</p>)}
       {mode === "scan" && <form onSubmit={event => {
         event.preventDefault();
-        if (busy) return;
+        if (busy || !scanInput.trim()) return;
         prepareScanAudio();
-        const barcode = new FormData(event.currentTarget).get("barcode");
-        void run(async () => {
-          setPreview(undefined);
-          setSelected(undefined);
-          setSelected((await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item);
-          playScanTone(scanAudio.current);
-        });
+        void lookupBarcodeByCode(scanInput.trim());
       }}>
-        <div className="form-grid"><label>บาร์โค้ด<input name="barcode" required maxLength={100} /></label></div>
-        <button className="button primary" disabled={busy}>ค้นหา</button>
+        <div className="form-grid"><label>บาร์โค้ด<input name="barcode" value={scanInput} onChange={e => setScanInput(e.target.value)} required maxLength={100} placeholder="สแกนหรือกรอกรหัสบาร์โค้ด" /></label></div>
+        <div className="toolbar">
+          <button className="button primary" disabled={busy}>ค้นหา</button>
+          <button type="button" className="button ghost" disabled={busy} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "lookup" }); }}>
+            <Camera size={18} /> เปิดกล้องสแกน
+          </button>
+        </div>
       </form>}
       {(mode === "stock" || mode === "products" || mode === "scan") &&
         (mode === "scan" ? selected ? [selected] : [] : products).map(product => <details key={product.productId} className="warehouse-product" open={mode === "scan"}>
@@ -418,14 +483,21 @@ export function Warehouse({ mode }: { mode: Mode }) {
             }} /></label>
             <form className="form-grid" onSubmit={event => {
               event.preventDefault();
-              const barcode = new FormData(event.currentTarget).get("barcode");
+              const barcode = (registerBarcodes[product.productId] ?? "").trim();
+              if (!barcode) return;
               void run(async () => {
                 await callWarehouse("registerBarcode", { productId: product.productId, barcode });
+                setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: "" }));
                 setNotice("ผูกบาร์โค้ดแล้ว");
               });
             }}>
-              <label>บาร์โค้ดที่มีอยู่<input name="barcode" required maxLength={100} /></label>
-              <button className="button ghost" disabled={busy}>ผูกรหัสเดิม</button>
+              <label>บาร์โค้ดที่มีอยู่<input name="barcode" value={registerBarcodes[product.productId] ?? ""} onChange={e => setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: e.target.value }))} required maxLength={100} /></label>
+              <div className="toolbar">
+                <button className="button ghost" disabled={busy}>ผูกรหัสเดิม</button>
+                <button type="button" className="button ghost" disabled={busy} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "registerProductBarcode", productId: product.productId }); }}>
+                  <Camera size={18} /> สแกนด้วยกล้อง
+                </button>
+              </div>
             </form>
             <button className="button ghost" disabled={busy} onClick={() => void run(async () => {
               const { barcode } = await callWarehouse<{ barcode: string }>("allocateBarcode", { productId: product.productId });
@@ -449,5 +521,6 @@ export function Warehouse({ mode }: { mode: Mode }) {
         <button className="button ghost" onClick={() => setPreview(undefined)}>ปิดรูป</button>
       </figure>}
     </div>}
+    {scanTarget && <BarcodeCamera onDetected={handleCameraDetected} onClose={() => setScanTarget(undefined)} />}
   </>;
 }

@@ -123,3 +123,12 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .warehouse-preview img { width: min(100%, 480px); height: auto; }
 .form-grid select { display: block; width: 100%; min-height: 40px; border: 1px solid var(--line); padding: 0 10px; border-radius: 9px; background: var(--white); color: var(--ink); font-size: 13px; margin-top: 5px; }
 .button:disabled { opacity: .55; cursor: not-allowed; }
+.scanner-modal { position: fixed; inset: 0; z-index: 60; background: rgba(11, 37, 56, 0.72); backdrop-filter: blur(4px); display: grid; place-items: center; padding: 16px; }
+.scanner-modal-card { width: min(100%, 480px); background: var(--white); border-radius: 16px; padding: 18px; box-shadow: 0 20px 50px rgba(11, 37, 56, 0.3); }
+.scanner-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.scanner-modal-head strong { display: inline-flex; align-items: center; gap: 8px; color: var(--navy); font-size: 14px; }
+.scanner-video-wrap { position: relative; border-radius: 12px; overflow: hidden; background: #0b2538; aspect-ratio: 4 / 3; }
+.scanner-video-wrap video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scanner-reticle { position: absolute; inset: 22% 10%; border: 2px solid rgba(84, 219, 201, 0.85); border-radius: 10px; box-shadow: 0 0 0 999px rgba(11, 37, 56, 0.35); pointer-events: none; }
+.scanner-reticle::after { content: ""; position: absolute; left: 8%; right: 8%; top: 50%; height: 2px; background: #54dbc9; box-shadow: 0 0 10px #54dbc9; }
+.scanner-hint { margin: 10px 0 0; font-size: 12px; color: var(--muted); text-align: center; }
