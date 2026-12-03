@@ -11,8 +11,11 @@ type Product = {
   baseUnit: string; quantity: number; minStock: number;
 };
 type User = { lineUserId: string; displayName: string; role: "ADMIN" | "STAFF"; active: boolean };
-type Movement = { transactionId: string; timestamp: string; productName: string; quantity: number };
-type Mode = "stock" | "products" | "receive" | "users" | "scan" | "transactions";
+type Movement = {
+  transactionId: string; timestamp: string; type?: string;
+  productName: string; quantity: number; balanceAfter?: number; reference?: string;
+};
+type Mode = "stock" | "products" | "receive" | "withdraw" | "users" | "scan" | "transactions";
 
 function playScanTone(audio: AudioContext | null) {
   if (!audio || audio.state !== "running") return;
@@ -35,7 +38,8 @@ function playScanTone(audio: AudioContext | null) {
 }
 const titles = {
   stock: "ยอดคงเหลือในคลัง", products: "จัดการสินค้า", receive: "รับสินค้าเข้าคลัง",
-  users: "จัดการผู้ใช้", scan: "ค้นหาด้วยบาร์โค้ด", transactions: "ประวัติการรับเข้า",
+  withdraw: "เบิกของออกจากคลัง", users: "จัดการผู้ใช้", scan: "ค้นหาด้วยบาร์โค้ด",
+  transactions: "ประวัติรับเข้า / เบิกออก",
 };
 const messages: Record<string, string> = {
   UNAUTHORIZED: "กรุณาเข้าสู่ระบบด้วย LINE",
@@ -44,6 +48,7 @@ const messages: Record<string, string> = {
   NOT_CONFIGURED: "ยังไม่ได้ตั้งค่าการเชื่อมต่อระบบคลัง",
   DUPLICATE_SKU: "SKU นี้มีอยู่ในระบบแล้ว",
   PRODUCT_HAS_STOCK: "สินค้ายังมียอดคงเหลือ",
+  INSUFFICIENT_STOCK: "จำนวนที่เบิกมากกว่ายอดคงเหลือในคลัง",
   PHOTO_NOT_FOUND: "สินค้านี้ยังไม่มีรูป",
   LAST_ADMIN_REQUIRED: "ต้องมีผู้ดูแลที่ใช้งานได้อย่างน้อยหนึ่งคน",
   BARCODE_NOT_FOUND: "ไม่พบสินค้าจากบาร์โค้ดนี้",
@@ -147,7 +152,7 @@ export function Warehouse({ mode }: { mode: Mode }) {
       setUsers((await callWarehouse<{ items: User[] }>("listUsers")).items);
     } else if (mode === "transactions" && user.role === "ADMIN") {
       setMovements((await callWarehouse<{ items: Movement[] }>("listTransactions")).items);
-    } else if (mode === "stock" || ((mode === "products" || mode === "receive") && user.role === "ADMIN")) {
+    } else if (mode === "stock" || mode === "withdraw" || ((mode === "products" || mode === "receive") && user.role === "ADMIN")) {
       setProducts((await callWarehouse<{ items: Product[] }>("listProducts")).items);
     }
   }, [mode]);
@@ -180,16 +185,20 @@ export function Warehouse({ mode }: { mode: Mode }) {
     const fields: Record<string, unknown> = Object.fromEntries(new FormData(form));
     for (const key of ["minStock", "quantity"]) if (key in fields) fields[key] = Number(fields[key]);
     void run(async () => {
-      if (action === "createProduct" || action === "receiveStock") {
+      if (action === "createProduct" || action === "receiveStock" || action === "withdrawStock") {
         const key = JSON.stringify([action, fields]);
         const id = pending?.key === key ? pending.id : crypto.randomUUID();
         setPending({ key, id });
         fields.requestId = id;
       }
-      await callWarehouse(action, fields);
+      const result = await callWarehouse<{ transaction?: { balanceAfter?: number } }>(action, fields);
       setPending(undefined);
       form.reset();
       setEditing(undefined);
+      if (action === "withdrawStock" && selected && fields.productId === selected.productId &&
+          typeof result.transaction?.balanceAfter === "number") {
+        setSelected({ ...selected, quantity: result.transaction.balanceAfter });
+      }
       setNotice("บันทึกเรียบร้อย");
       await reload();
     });
@@ -200,7 +209,7 @@ export function Warehouse({ mode }: { mode: Mode }) {
     setPreview({ url: `data:${photo.mime};base64,${photo.data}`, name: product.productName });
   }
 
-  const adminMode = mode !== "stock" && mode !== "scan";
+  const adminMode = mode !== "stock" && mode !== "scan" && mode !== "withdraw";
   const allowed = !!actor && (!adminMode || actor.role === "ADMIN");
   return <>
     <PageHeader title={titles[mode]} description="คลังเวชภัณฑ์ MAIN" />
@@ -224,11 +233,14 @@ export function Warehouse({ mode }: { mode: Mode }) {
     {notice && <p role="status">{notice}</p>}
     {actor && adminMode && !allowed && <p role="alert">หน้านี้สำหรับผู้ดูแลระบบ</p>}
     {allowed && <div className="panel">
-      {mode === "stock" && actor.role === "ADMIN" && <nav className="toolbar" aria-label="จัดการคลัง">
-        <Link className="button primary" href="/admin/products">จัดการสินค้า</Link>
-        <Link className="button ghost" href="/admin/receive">รับเข้าคลัง</Link>
-        <Link className="button ghost" href="/admin/users">ผู้ใช้</Link>
-        <Link className="button ghost" href="/admin/transactions">ประวัติ</Link>
+      {mode === "stock" && <nav className="toolbar" aria-label="จัดการคลัง">
+        <Link className="button primary" href="/checkout">เบิกของ</Link>
+        {actor.role === "ADMIN" && <>
+          <Link className="button ghost" href="/admin/products">จัดการสินค้า</Link>
+          <Link className="button ghost" href="/admin/receive">รับเข้าคลัง</Link>
+          <Link className="button ghost" href="/admin/users">ผู้ใช้</Link>
+          <Link className="button ghost" href="/admin/transactions">ประวัติ</Link>
+        </>}
       </nav>}
       {mode === "products" && <form onSubmit={event => submit(event, "createProduct")}>
         <div className="form-grid">
@@ -250,6 +262,21 @@ export function Warehouse({ mode }: { mode: Mode }) {
           <label>เลขอ้างอิง<input name="reference" maxLength={160} /></label>
         </div>
         <button className="button primary" disabled={busy || !products.length}>บันทึกรับเข้า</button>
+      </form>}
+      {mode === "withdraw" && <form onSubmit={event => submit(event, "withdrawStock")}>
+        <div className="form-grid">
+          <label>สินค้า<select name="productId" required defaultValue="">
+            <option value="" disabled>เลือกสินค้าที่ต้องการเบิก</option>
+            {products.map(p => (
+              <option key={p.productId} value={p.productId} disabled={p.quantity <= 0}>
+                {p.sku} · {p.productName} (คงเหลือ {p.quantity} {p.baseUnit})
+              </option>
+            ))}
+          </select></label>
+          <label>จำนวนที่เบิก<input type="number" name="quantity" min="1" step="1" required /></label>
+          <label>ผู้เบิก / แผนก / ผู้ป่วย<input name="reference" maxLength={160} placeholder="ไม่บังคับ" /></label>
+        </div>
+        <button className="button primary" disabled={busy || !products.some(p => p.quantity > 0)}>บันทึกเบิกของ</button>
       </form>}
       {mode === "users" && <>
         <form key={editing?.lineUserId ?? "new"} onSubmit={event => submit(event, editing ? "updateUser" : "createUser")}>
@@ -287,8 +314,11 @@ export function Warehouse({ mode }: { mode: Mode }) {
         </div>)}
       </>}
       {mode === "transactions" && (movements.length ? movements.map(tx => <p key={tx.transactionId}>
-        {new Date(tx.timestamp).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })} · {tx.productName} · +{tx.quantity}
-      </p>) : <p>ยังไม่มีรายการรับเข้า</p>)}
+        {new Date(tx.timestamp).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })} · {tx.productName} ·{" "}
+        {tx.type === "OUT" ? `เบิก -${tx.quantity}` : `รับเข้า +${tx.quantity}`}
+        {typeof tx.balanceAfter === "number" ? ` · คงเหลือ ${tx.balanceAfter}` : ""}
+        {tx.reference ? ` · ${tx.reference}` : ""}
+      </p>) : <p>ยังไม่มีประวัติรับเข้า / เบิกออก</p>)}
       {mode === "scan" && <form onSubmit={event => {
         event.preventDefault();
         if (busy) return;
@@ -305,10 +335,16 @@ export function Warehouse({ mode }: { mode: Mode }) {
         <button className="button primary" disabled={busy}>ค้นหา</button>
       </form>}
       {(mode === "stock" || mode === "products" || mode === "scan") &&
-        (mode === "scan" ? selected ? [selected] : [] : products).map(product => <details key={product.productId} className="warehouse-product">
+        (mode === "scan" ? selected ? [selected] : [] : products).map(product => <details key={product.productId} className="warehouse-product" open={mode === "scan"}>
           <summary>{product.productName} · {product.sku} · {product.quantity} {product.baseUnit}</summary>
           <p>{product.category} · ขั้นต่ำ {product.minStock} {product.baseUnit}</p>
           <button className="button ghost" disabled={busy} onClick={() => void run(() => showPhoto(product))}>ดูรูปสิ่งของ</button>
+          {mode === "scan" && product.quantity > 0 && <form className="form-grid" onSubmit={event => submit(event, "withdrawStock")}>
+            <input type="hidden" name="productId" value={product.productId} />
+            <label>จำนวนที่เบิก<input type="number" name="quantity" min="1" max={product.quantity} step="1" defaultValue="1" required /></label>
+            <label>ผู้เบิก / แผนก / ผู้ป่วย<input name="reference" maxLength={160} placeholder="ไม่บังคับ" /></label>
+            <button className="button primary" disabled={busy}>เบิกของชิ้นนี้</button>
+          </form>}
           {mode === "products" && <>
             <label className="warehouse-upload">เปลี่ยนรูปสิ่งของ<input aria-label={`รูป ${product.productName}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
               const file = event.currentTarget.files?.[0];

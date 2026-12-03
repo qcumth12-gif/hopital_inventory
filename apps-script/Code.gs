@@ -86,7 +86,7 @@ function doPost(event) {
         failWarehouse_("FORBIDDEN");
       }
       if (actor.active !== true) failWarehouse_("PENDING_APPROVAL");
-      const staffActions = ["listProducts", "getCurrentUser", "lookupBarcode", "getProductPhoto"];
+      const staffActions = ["listProducts", "getCurrentUser", "lookupBarcode", "getProductPhoto", "withdrawStock"];
       if (!staffActions.includes(body.action) && actor.role !== "ADMIN") failWarehouse_("FORBIDDEN");
       const productRows = warehouseRows_(products, "Products");
       const ledger = warehouseRows_(transactions, "Transactions");
@@ -109,7 +109,9 @@ function doPost(event) {
         case "createProduct":
           return { item: createWarehouseProduct_(products, productRows, balances, body) };
         case "receiveStock":
-          return { transaction: receiveWarehouseStock_(transactions, productRows, ledger, balances, body) };
+          return { transaction: recordWarehouseMovement_(transactions, productRows, ledger, balances, body, "IN") };
+        case "withdrawStock":
+          return { transaction: recordWarehouseMovement_(transactions, productRows, ledger, balances, body, "OUT") };
         case "deleteProduct": {
           const product = productRows.find((row) => row.productId === body.productId);
           if (!product) failWarehouse_("PRODUCT_NOT_FOUND");
@@ -266,12 +268,12 @@ function createWarehouseProduct_(sheet, products, balances, body) {
   return publicProduct_(row, balances);
 }
 
-function receiveWarehouseStock_(sheet, products, ledger, balances, body) {
+function recordWarehouseMovement_(sheet, products, ledger, balances, body, type) {
   const requestId = warehouseText_(body.requestId, 100);
   const productId = warehouseText_(body.productId, 100);
   const quantity = warehouseInteger_(body.quantity, 1);
   const reference = body.reference === undefined || body.reference === "" ? "" : warehouseText_(body.reference, 160);
-  const fingerprint = JSON.stringify({ productId, quantity, reference });
+  const fingerprint = JSON.stringify(type === "IN" ? { productId, quantity, reference } : { type, productId, quantity, reference });
   const previous = ledger.find((row) => row.requestId === requestId);
   if (previous) {
     if (previous.fingerprint !== fingerprint) failWarehouse_("REQUEST_CONFLICT");
@@ -280,15 +282,18 @@ function receiveWarehouseStock_(sheet, products, ledger, balances, body) {
   }
   const product = products.find((row) => row.productId === productId && row.active === true);
   if (!product) failWarehouse_("PRODUCT_NOT_FOUND");
+  const currentBalance = balances.get(productId) || 0;
+  if (type === "OUT" && quantity > currentBalance) failWarehouse_("INSUFFICIENT_STOCK");
 
+  const balanceAfter = type === "IN" ? currentBalance + quantity : currentBalance - quantity;
   const transaction = {
     transactionId: Utilities.getUuid(),
     timestamp: new Date().toISOString(),
-    type: "IN",
+    type,
     productId,
     productName: product.productName,
     quantity,
-    balanceAfter: warehouseInteger_((balances.get(productId) || 0) + quantity, 0),
+    balanceAfter: warehouseInteger_(balanceAfter, 0),
     reference,
   };
   appendWarehouseRow_(sheet, "Transactions", { ...transaction, requestId, fingerprint });

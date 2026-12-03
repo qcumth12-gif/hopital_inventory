@@ -123,4 +123,3 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .warehouse-preview img { width: min(100%, 480px); height: auto; }
 .form-grid select { display: block; width: 100%; min-height: 40px; border: 1px solid var(--line); padding: 0 10px; border-radius: 9px; }
 .button:disabled { opacity: .55; cursor: not-allowed; }
-@media (max-width: 800px) { .mobile-nav { grid-template-columns: repeat(3, 1fr); } }

@@ -7,6 +7,7 @@ import {
   History,
   LayoutDashboard,
   PackageCheck,
+  PackageMinus,
   ScanLine,
   ShieldCheck,
   Users,
@@ -18,6 +19,7 @@ const staffNav = [
   { href: "/", label: "ภาพรวม", icon: LayoutDashboard },
   { href: "/scan", label: "ค้นหาบาร์โค้ด", icon: ScanLine },
   { href: "/stock", label: "สต็อก", icon: Boxes },
+  { href: "/checkout", label: "เบิกของ", icon: PackageMinus },
 ];
 
 const adminNav = [

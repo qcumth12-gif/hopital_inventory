@@ -3,7 +3,7 @@ import { verifyLineIdToken } from "@/lib/line-auth";
 
 const actions = new Set([
   "getCurrentUser", "listProducts", "listTransactions", "createProduct", "deleteProduct",
-  "receiveStock", "listUsers", "createUser", "updateUser", "deleteUser",
+  "receiveStock", "withdrawStock", "listUsers", "createUser", "updateUser", "deleteUser",
   "lookupBarcode", "allocateBarcode", "attachBarcodePng", "registerBarcode",
   "setProductPhoto", "getProductPhoto", "identify",
 ]);
