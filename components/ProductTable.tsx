@@ -1,0 +1,3 @@
+import { StockStatus } from "@/components/StockStatus";
+import type { Product } from "@/types/inventory";
+export function ProductTable({ products }: { products: Product[] }) { return <div className="table-wrap"><table><thead><tr><th>สินค้า</th><th>หมวด</th><th>คงเหลือ</th><th>ขั้นต่ำ</th><th>สถานะ</th></tr></thead><tbody>{products.map((p) => <tr key={p.productId}><td><div className="product-cell"><span className="product-swatch" style={{ background: p.imageTone }}>+</span><div><strong>{p.productName}</strong><small>{p.sku}</small></div></div></td><td>{p.category}</td><td><strong className="stock-number">{p.quantity}</strong> {p.baseUnit}</td><td>{p.minStock}</td><td><StockStatus product={p} /></td></tr>)}</tbody></table></div>; }

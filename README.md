@@ -5,7 +5,7 @@
 ## ตั้งค่า Google Sheets และ Drive
 
 1. เปิดชีตคลัง แล้วไปที่ Extensions → Apps Script วางโค้ดจาก `apps-script/Code.gs` และรัน `setupInventory` เพื่อสร้างแท็บ `Users`, `Products`, `Transactions`, `Barcodes` และ `ProductPhotos` ฟังก์ชันจะตรวจหัวตารางเดิมก่อนใช้งาน
-2. สร้างโฟลเดอร์ส่วนตัวใน Drive สำหรับรูปสินค้าและป้ายบาร์โค้ด ให้บัญชีผู้ Deploy Apps Script มีสิทธิ์เขียนทั้งสองโฟลเดอร์
+2. ตั้ง Script Property `INVENTORY_DRIVE_PARENT_FOLDER_ID` เป็น ID ของโฟลเดอร์หลักใน Drive แล้วรัน `setupInventoryDriveFolders` ด้วยบัญชีที่มีสิทธิ์แก้ไขโฟลเดอร์ สคริปต์จะตั้ง ID ของโฟลเดอร์รูปสินค้าและป้ายบาร์โค้ด
 3. เพิ่ม Script Properties ได้แก่ `INVENTORY_API_SECRET` (คีย์สุ่มยาว), `INVENTORY_PHOTO_FOLDER_ID` และ `INVENTORY_BARCODE_FOLDER_ID`
 4. Deploy Apps Script เป็น Web app ให้ทำงานในนามผู้ Deploy และให้เซิร์ฟเวอร์ Next.js เรียก URL `/exec` ได้ การอ่านและเขียนข้อมูลต้องผ่านคีย์ฝั่งเซิร์ฟเวอร์และบทบาทในแท็บ Users
 5. ตั้งค่าโปรเจกต์ด้วย `.env.local` ตามด้านล่าง เปิดเว็บผ่าน LIFF แล้วใช้ปุ่ม **ดู LINE User ID ของฉัน** จากบัญชีผู้ดูแลคนแรก เพิ่มค่านั้นเป็น Script Property `INVENTORY_FIRST_ADMIN_LINE_ID` จากนั้นรัน `setupFirstInventoryAdmin` หนึ่งครั้งและเปิดเว็บใหม่

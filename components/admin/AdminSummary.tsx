@@ -1,0 +1,4 @@
+import { Boxes, CircleAlert, PackageCheck, PackageX } from "lucide-react";
+import { stockStatus } from "@/lib/mock-inventory";
+import type { Product } from "@/types/inventory";
+export function AdminSummary({products}:{products:Product[]}){const low=products.filter(p=>stockStatus(p)==="low").length;const out=products.filter(p=>stockStatus(p)==="out").length;const cards=[{label:"SKU ทั้งหมด",value:products.length,icon:Boxes,tone:"navy"},{label:"สต็อกพร้อมใช้",value:products.length-low-out,icon:PackageCheck,tone:"teal"},{label:"ใกล้หมด",value:low,icon:CircleAlert,tone:"amber"},{label:"หมดสต็อก",value:out,icon:PackageX,tone:"coral"}];return <section className="admin-summary">{cards.map(({label,value,icon:Icon,tone})=><div key={label}><span className={`summary-icon ${tone}`}><Icon size={19}/></span><div><strong>{value}</strong><small>{label}</small></div></div>)}</section>;}

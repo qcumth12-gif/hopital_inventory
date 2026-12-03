@@ -1,0 +1,326 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { PageHeader } from "./PageHeader";
+import { getLiff, waitForLine } from "./layout/LineProfile";
+
+type Product = {
+  productId: string; sku: string; productName: string; category: string;
+  baseUnit: string; quantity: number; minStock: number;
+};
+type User = { lineUserId: string; displayName: string; role: "ADMIN" | "STAFF"; active: boolean };
+type Movement = { transactionId: string; timestamp: string; productName: string; quantity: number };
+type Mode = "stock" | "products" | "receive" | "users" | "scan" | "transactions";
+
+function playScanTone(audio: AudioContext | null) {
+  if (!audio || audio.state !== "running") return;
+  const tone = audio.createOscillator();
+  const volume = audio.createGain();
+  const start = audio.currentTime;
+
+  tone.frequency.setValueAtTime(1800, start);
+  volume.gain.setValueAtTime(0, start);
+  volume.gain.linearRampToValueAtTime(0.12, start + 0.008);
+  volume.gain.exponentialRampToValueAtTime(0.001, start + 0.105);
+  tone.connect(volume);
+  volume.connect(audio.destination);
+  tone.onended = () => {
+    tone.disconnect();
+    volume.disconnect();
+  };
+  tone.start(start);
+  tone.stop(start + 0.11);
+}
+const titles = {
+  stock: "ยอดคงเหลือในคลัง", products: "จัดการสินค้า", receive: "รับสินค้าเข้าคลัง",
+  users: "จัดการผู้ใช้", scan: "ค้นหาด้วยบาร์โค้ด", transactions: "ประวัติการรับเข้า",
+};
+const messages: Record<string, string> = {
+  UNAUTHORIZED: "กรุณาเข้าสู่ระบบด้วย LINE",
+  FORBIDDEN: "บัญชี LINE นี้ไม่มีสิทธิ์เข้าถึง",
+  NOT_CONFIGURED: "ยังไม่ได้ตั้งค่าการเชื่อมต่อระบบคลัง",
+  DUPLICATE_SKU: "SKU นี้มีอยู่ในระบบแล้ว",
+  PRODUCT_HAS_STOCK: "สินค้ายังมียอดคงเหลือ",
+  PHOTO_NOT_FOUND: "สินค้านี้ยังไม่มีรูป",
+  LAST_ADMIN_REQUIRED: "ต้องมีผู้ดูแลที่ใช้งานได้อย่างน้อยหนึ่งคน",
+  BARCODE_NOT_FOUND: "ไม่พบสินค้าจากบาร์โค้ดนี้",
+  BARCODE_ALREADY_ASSIGNED: "บาร์โค้ดหรือสินค้านี้มีการผูกแล้ว",
+  USER_ALREADY_EXISTS: "บัญชีนี้มีอยู่ในระบบแล้ว",
+};
+
+async function callWarehouse<T>(action: string, fields: Record<string, unknown> = {}): Promise<T> {
+  await waitForLine();
+  const token = getLiff()?.getIDToken();
+  if (!token) throw new Error(process.env.NEXT_PUBLIC_LIFF_ID ? "UNAUTHORIZED" : "NOT_CONFIGURED");
+  const response = await fetch("/api/warehouse", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...fields, action }),
+  });
+  const result = await response.json();
+  if (!response.ok || !result.success) throw new Error(result.code);
+  return result;
+}
+
+async function makeLabel(barcode: string, product: Product) {
+  const { default: bwip } = await import("bwip-js/browser");
+  const bars = document.createElement("canvas");
+  bwip.toCanvas(bars, { bcid: "code128", text: barcode, scale: 3, height: 18, padding: 12 });
+  const label = document.createElement("canvas");
+  label.width = Math.max(480, bars.width);
+  label.height = bars.height + 92;
+  const ctx = label.getContext("2d");
+  if (!ctx) throw new Error("IMAGE_ERROR");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, label.width, label.height);
+  ctx.fillStyle = "#000";
+  ctx.textAlign = "center";
+  ctx.font = "24px sans-serif";
+  ctx.fillText(product.productName, label.width / 2, 30, label.width - 32);
+  ctx.drawImage(bars, (label.width - bars.width) / 2, 38);
+  ctx.font = "16px sans-serif";
+  ctx.fillText(`${product.sku} · ${barcode}`, label.width / 2, label.height - 19, label.width - 32);
+  return label.toDataURL("image/png");
+}
+
+async function resizePhoto(file: File) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 12_000_000) {
+    throw new Error("IMAGE_ERROR");
+  }
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 720 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("IMAGE_ERROR");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
+  } finally {
+    bitmap.close();
+  }
+}
+
+export function Warehouse({ mode }: { mode: Mode }) {
+  const scanAudio = useRef<AudioContext | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [movements, setMovements] = useState<Movement[]>([]);
+  const [actor, setActor] = useState<User>();
+  const [ownId, setOwnId] = useState("");
+  const [selected, setSelected] = useState<Product>();
+  const [editing, setEditing] = useState<User>();
+  const [preview, setPreview] = useState<{ url: string; name: string; download?: string }>();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<{ key: string; id: string }>();
+  useEffect(() => () => {
+    const audio = scanAudio.current;
+    scanAudio.current = null;
+    if (audio) void audio.close().catch(() => {});
+  }, []);
+
+  function prepareScanAudio() {
+    try {
+      scanAudio.current ??= new AudioContext();
+      // Unlock audio while the scanner's Enter or the button click is still active.
+      if (scanAudio.current.state !== "running") void scanAudio.current.resume().catch(() => {});
+    } catch {
+      // Browsers without Web Audio can still look up the item.
+    }
+  }
+  const reload = useCallback(async () => {
+    const { user } = await callWarehouse<{ user: User }>("getCurrentUser");
+    setActor(user);
+    if (mode === "users" && user.role === "ADMIN") {
+      setUsers((await callWarehouse<{ items: User[] }>("listUsers")).items);
+    } else if (mode === "transactions" && user.role === "ADMIN") {
+      setMovements((await callWarehouse<{ items: Movement[] }>("listTransactions")).items);
+    } else if (mode === "stock" || ((mode === "products" || mode === "receive") && user.role === "ADMIN")) {
+      setProducts((await callWarehouse<{ items: Product[] }>("listProducts")).items);
+    }
+  }, [mode]);
+
+  const report = (cause: unknown) => {
+    const code = cause instanceof Error ? cause.message : "";
+    setError(messages[code] ?? (code === "IMAGE_ERROR" ? "เปิดไฟล์รูปไม่ได้ กรุณาตรวจชนิดและขนาดไฟล์" : "ดำเนินการไม่สำเร็จ กรุณาลองอีกครั้ง"));
+  };
+
+  useEffect(() => {
+    function load() {
+      setError("");
+      void reload().catch(report);
+    }
+    window.addEventListener("warehouse-line-ready", load);
+    queueMicrotask(load);
+    return () => window.removeEventListener("warehouse-line-ready", load);
+  }, [reload]);
+
+  async function run(operation: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try { await operation(); } catch (cause) { report(cause); } finally { setBusy(false); }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>, action: string) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields: Record<string, unknown> = Object.fromEntries(new FormData(form));
+    for (const key of ["minStock", "quantity"]) if (key in fields) fields[key] = Number(fields[key]);
+    void run(async () => {
+      if (action === "createProduct" || action === "receiveStock") {
+        const key = JSON.stringify([action, fields]);
+        const id = pending?.key === key ? pending.id : crypto.randomUUID();
+        setPending({ key, id });
+        fields.requestId = id;
+      }
+      await callWarehouse(action, fields);
+      setPending(undefined);
+      form.reset();
+      setEditing(undefined);
+      setNotice("บันทึกเรียบร้อย");
+      await reload();
+    });
+  }
+
+  async function showPhoto(product: Product) {
+    const photo = await callWarehouse<{ mime: string; data: string }>("getProductPhoto", { productId: product.productId });
+    setPreview({ url: `data:${photo.mime};base64,${photo.data}`, name: product.productName });
+  }
+
+  const adminMode = mode !== "stock" && mode !== "scan";
+  const allowed = !!actor && (!adminMode || actor.role === "ADMIN");
+  return <>
+    <PageHeader title={titles[mode]} description="คลังเวชภัณฑ์ MAIN" />
+    {error && <p className="inline-error" role="alert">{error}</p>}
+    {!actor && error === messages.FORBIDDEN && <div className="panel">
+      <button className="button ghost" disabled={busy} onClick={() => void run(async () => {
+        setOwnId((await callWarehouse<{ lineUserId: string }>("identify")).lineUserId);
+        setError(messages.FORBIDDEN);
+      })}>ดู LINE User ID ของฉัน</button>
+      {ownId && <p><code>{ownId}</code></p>}
+    </div>}
+    {notice && <p role="status">{notice}</p>}
+    {actor && adminMode && !allowed && <p role="alert">หน้านี้สำหรับผู้ดูแลระบบ</p>}
+    {allowed && <div className="panel">
+      {mode === "stock" && actor.role === "ADMIN" && <nav className="toolbar" aria-label="จัดการคลัง">
+        <Link className="button primary" href="/admin/products">จัดการสินค้า</Link>
+        <Link className="button ghost" href="/admin/receive">รับเข้าคลัง</Link>
+        <Link className="button ghost" href="/admin/users">ผู้ใช้</Link>
+        <Link className="button ghost" href="/admin/transactions">ประวัติ</Link>
+      </nav>}
+      {mode === "products" && <form onSubmit={event => submit(event, "createProduct")}>
+        <div className="form-grid">
+          <label>SKU<input name="sku" required maxLength={80} /></label>
+          <label>ชื่อสิ่งของ<input name="productName" required maxLength={200} /></label>
+          <label>หมวดหมู่<input name="category" required maxLength={100} /></label>
+          <label>หน่วยนับ<input name="baseUnit" required maxLength={50} /></label>
+          <label>ยอดขั้นต่ำ<input name="minStock" type="number" min="0" step="1" defaultValue="0" required /></label>
+        </div>
+        <button className="button primary" disabled={busy}>เพิ่มสินค้า</button>
+      </form>}
+      {mode === "receive" && <form onSubmit={event => submit(event, "receiveStock")}>
+        <div className="form-grid">
+          <label>สินค้า<select name="productId" required defaultValue="">
+            <option value="" disabled>เลือกสินค้า</option>
+            {products.map(p => <option key={p.productId} value={p.productId}>{p.sku} · {p.productName} ({p.baseUnit})</option>)}
+          </select></label>
+          <label>จำนวน<input type="number" name="quantity" min="1" step="1" required /></label>
+          <label>เลขอ้างอิง<input name="reference" maxLength={160} /></label>
+        </div>
+        <button className="button primary" disabled={busy || !products.length}>บันทึกรับเข้า</button>
+      </form>}
+      {mode === "users" && <>
+        <form key={editing?.lineUserId ?? "new"} onSubmit={event => submit(event, editing ? "updateUser" : "createUser")}>
+          <div className="form-grid">
+            <label>LINE User ID<input name="lineUserId" required pattern="U[0-9a-fA-F]{32}" readOnly={!!editing} defaultValue={editing?.lineUserId} /></label>
+            <label>ชื่อ<input name="displayName" required maxLength={120} defaultValue={editing?.displayName} /></label>
+            <label>บทบาท<select name="role" defaultValue={editing?.role ?? "STAFF"}><option>STAFF</option><option>ADMIN</option></select></label>
+          </div>
+          <button className="button primary" disabled={busy}>{editing ? "บันทึกผู้ใช้" : "เพิ่มผู้ใช้"}</button>
+          {editing && <button type="button" className="button ghost" onClick={() => setEditing(undefined)}>ยกเลิก</button>}
+        </form>
+        {users.map(user => <div className="checkout-item" key={user.lineUserId}>
+          <span>{user.role}</span><div><strong>{user.displayName}</strong><small>{user.lineUserId} · {user.active ? "ใช้งาน" : "ปิดใช้งาน"}</small></div>
+          <div><button className="button ghost" onClick={() => setEditing(user)} disabled={busy}>แก้ไข</button>
+            {user.active && <button className="button ghost" disabled={busy} onClick={() => {
+              if (window.confirm(`ปิดใช้งานบัญชี ${user.displayName}?`)) void run(async () => {
+                await callWarehouse("deleteUser", { lineUserId: user.lineUserId }); await reload();
+              });
+            }}>ปิดใช้งาน</button>}</div>
+        </div>)}
+      </>}
+      {mode === "transactions" && (movements.length ? movements.map(tx => <p key={tx.transactionId}>
+        {new Date(tx.timestamp).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })} · {tx.productName} · +{tx.quantity}
+      </p>) : <p>ยังไม่มีรายการรับเข้า</p>)}
+      {mode === "scan" && <form onSubmit={event => {
+        event.preventDefault();
+        if (busy) return;
+        prepareScanAudio();
+        const barcode = new FormData(event.currentTarget).get("barcode");
+        void run(async () => {
+          setPreview(undefined);
+          setSelected(undefined);
+          setSelected((await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item);
+          playScanTone(scanAudio.current);
+        });
+      }}>
+        <div className="form-grid"><label>บาร์โค้ด<input name="barcode" required maxLength={100} /></label></div>
+        <button className="button primary" disabled={busy}>ค้นหา</button>
+      </form>}
+      {(mode === "stock" || mode === "products" || mode === "scan") &&
+        (mode === "scan" ? selected ? [selected] : [] : products).map(product => <details key={product.productId} className="warehouse-product">
+          <summary>{product.productName} · {product.sku} · {product.quantity} {product.baseUnit}</summary>
+          <p>{product.category} · ขั้นต่ำ {product.minStock} {product.baseUnit}</p>
+          <button className="button ghost" disabled={busy} onClick={() => void run(() => showPhoto(product))}>ดูรูปสิ่งของ</button>
+          {mode === "products" && <>
+            <label className="warehouse-upload">เปลี่ยนรูปสิ่งของ<input aria-label={`รูป ${product.productName}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void run(async () => {
+                await callWarehouse("setProductPhoto", { productId: product.productId, jpeg: await resizePhoto(file) });
+                setNotice("บันทึกรูปแล้ว"); await showPhoto(product);
+              });
+            }} /></label>
+            <form className="form-grid" onSubmit={event => {
+              event.preventDefault();
+              const barcode = new FormData(event.currentTarget).get("barcode");
+              void run(async () => {
+                await callWarehouse("registerBarcode", { productId: product.productId, barcode });
+                setNotice("ผูกบาร์โค้ดแล้ว");
+              });
+            }}>
+              <label>บาร์โค้ดที่มีอยู่<input name="barcode" required maxLength={100} /></label>
+              <button className="button ghost" disabled={busy}>ผูกรหัสเดิม</button>
+            </form>
+            <button className="button ghost" disabled={busy} onClick={() => void run(async () => {
+              const { barcode } = await callWarehouse<{ barcode: string }>("allocateBarcode", { productId: product.productId });
+              const url = await makeLabel(barcode, product);
+              await callWarehouse("attachBarcodePng", { productId: product.productId, barcode, pngBase64: url.split(",")[1] });
+              setPreview({ url, name: product.productName, download: `${barcode}.png` });
+              setNotice("บันทึกป้ายบาร์โค้ดแล้ว");
+            })}>สร้างป้ายบาร์โค้ด PNG</button>
+            <button className="button ghost" disabled={busy || product.quantity !== 0} onClick={() => {
+              if (window.confirm(`ปิดใช้งานสินค้า ${product.productName}?`)) void run(async () => {
+                await callWarehouse("deleteProduct", { productId: product.productId }); await reload();
+              });
+            }}>ปิดใช้งานสินค้า</button>
+          </>}
+        </details>)}
+      {(mode === "stock" || mode === "products") && !products.length && <p>ยังไม่มีสินค้าในคลัง</p>}
+      {preview && <figure className="warehouse-preview">
+        <Image unoptimized src={preview.url} alt={preview.name} width={480} height={360} />
+        <figcaption>{preview.name}</figcaption>
+        {preview.download && <a className="button primary" href={preview.url} download={preview.download}>ดาวน์โหลด PNG</a>}
+        <button className="button ghost" onClick={() => setPreview(undefined)}>ปิดรูป</button>
+      </figure>}
+    </div>}
+  </>;
+}
