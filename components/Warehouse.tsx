@@ -138,6 +138,9 @@ export function Warehouse({ mode }: { mode: Mode }) {
   const reload = useCallback(async () => {
     const { user } = await callWarehouse<{ user: User }>("getCurrentUser");
     setActor(user);
+    window.dispatchEvent(new CustomEvent("warehouse-user-loaded", {
+      detail: { displayName: user.displayName, role: user.role },
+    }));
     if (mode === "users" && user.role === "ADMIN") {
       setUsers((await callWarehouse<{ items: User[] }>("listUsers")).items);
     } else if (mode === "transactions" && user.role === "ADMIN") {

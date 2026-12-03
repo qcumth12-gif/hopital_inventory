@@ -2,14 +2,15 @@
 
 import Image from "next/image";
 import Script from "next/script";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-type Profile = { displayName: string; pictureUrl?: string };
+type Profile = { displayName: string; pictureUrl?: string; role?: string };
 type Liff = {
   init(config: { liffId: string }): Promise<void>;
   isLoggedIn(): boolean;
   login(): void;
   getIDToken(): string | null;
+  getDecodedIDToken?: () => { name?: string; picture?: string } | null;
   getProfile(): Promise<Profile>;
 };
 
@@ -29,6 +30,20 @@ export function LineProfile() {
   const [status, setStatus] = useState<"loading" | "signed-out" | "error">("loading");
   const [imageFailed, setImageFailed] = useState(false);
 
+  useEffect(() => {
+    function onUserLoaded(event: Event) {
+      const detail = (event as CustomEvent<{ displayName?: string; role?: string }>).detail;
+      if (!detail?.displayName) return;
+      setProfile((current) =>
+        current
+          ? { ...current, role: detail.role ?? current.role }
+          : { displayName: detail.displayName!, role: detail.role },
+      );
+    }
+    window.addEventListener("warehouse-user-loaded", onUserLoaded);
+    return () => window.removeEventListener("warehouse-user-loaded", onUserLoaded);
+  }, []);
+
   async function loadProfile() {
     const liff = getLiff();
     if (!liff || !liffId) return;
@@ -41,7 +56,21 @@ export function LineProfile() {
         setStatus("signed-out");
         return;
       }
-      setProfile(await liff.getProfile());
+      try {
+        const lineProfile = await liff.getProfile();
+        setProfile((current) => ({ ...lineProfile, role: current?.role }));
+      } catch {
+        const claims = liff.getDecodedIDToken?.();
+        if (claims?.name) {
+          setProfile((current) => ({
+            displayName: claims.name!,
+            pictureUrl: claims.picture,
+            role: current?.role,
+          }));
+        } else {
+          setStatus("error");
+        }
+      }
     } catch {
       setStatus("error");
     }
@@ -67,6 +96,7 @@ export function LineProfile() {
       </span>
       <span className="user-chip-details">
         <strong>{name}</strong>
+        {profile?.role && <small>{profile.role}</small>}
         {!profile && liffId && status === "signed-out" && (
           <button type="button" onClick={() => getLiff()?.login()}>เข้าสู่ระบบด้วย LINE</button>
         )}
