@@ -121,5 +121,5 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .warehouse-upload { display: block; }
 .warehouse-preview { margin: 18px 0 0; }
 .warehouse-preview img { width: min(100%, 480px); height: auto; }
-.form-grid select { display: block; width: 100%; min-height: 40px; border: 1px solid var(--line); padding: 0 10px; border-radius: 9px; }
+.form-grid select { display: block; width: 100%; min-height: 40px; border: 1px solid var(--line); padding: 0 10px; border-radius: 9px; background: var(--white); color: var(--ink); font-size: 13px; margin-top: 5px; }
 .button:disabled { opacity: .55; cursor: not-allowed; }

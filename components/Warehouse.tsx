@@ -121,6 +121,8 @@ export function Warehouse({ mode }: { mode: Mode }) {
   const [ownId, setOwnId] = useState("");
   const [selected, setSelected] = useState<Product>();
   const [editing, setEditing] = useState<User>();
+  const [editingProduct, setEditingProduct] = useState<Product>();
+  const [receiveCreateNew, setReceiveCreateNew] = useState(false);
   const [preview, setPreview] = useState<{ url: string; name: string; download?: string }>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -195,6 +197,7 @@ export function Warehouse({ mode }: { mode: Mode }) {
       setPending(undefined);
       form.reset();
       setEditing(undefined);
+      setEditingProduct(undefined);
       if (action === "withdrawStock" && selected && fields.productId === selected.productId &&
           typeof result.transaction?.balanceAfter === "number") {
         setSelected({ ...selected, quantity: result.transaction.balanceAfter });
@@ -242,27 +245,85 @@ export function Warehouse({ mode }: { mode: Mode }) {
           <Link className="button ghost" href="/admin/transactions">ประวัติ</Link>
         </>}
       </nav>}
-      {mode === "products" && <form onSubmit={event => submit(event, "createProduct")}>
+      {mode === "products" && <form key={editingProduct?.productId ?? "new"} onSubmit={event => submit(event, editingProduct ? "updateProduct" : "createProduct")}>
+        {editingProduct && <input type="hidden" name="productId" value={editingProduct.productId} />}
         <div className="form-grid">
-          <label>SKU<input name="sku" required maxLength={80} /></label>
-          <label>ชื่อสิ่งของ<input name="productName" required maxLength={200} /></label>
-          <label>หมวดหมู่<input name="category" required maxLength={100} /></label>
-          <label>หน่วยนับ<input name="baseUnit" required maxLength={50} /></label>
-          <label>ยอดขั้นต่ำ<input name="minStock" type="number" min="0" step="1" defaultValue="0" required /></label>
+          <label>SKU<input name="sku" required={!!editingProduct} maxLength={80} placeholder="เว้นว่างเพื่อสร้างอัตโนมัติ" defaultValue={editingProduct?.sku} /></label>
+          <label>ชื่อสิ่งของ<input name="productName" required maxLength={200} defaultValue={editingProduct?.productName} /></label>
+          <label>หมวดหมู่<input name="category" required maxLength={100} defaultValue={editingProduct?.category} /></label>
+          <label>หน่วยนับ<input name="baseUnit" required maxLength={50} defaultValue={editingProduct?.baseUnit} /></label>
+          <label>ยอดขั้นต่ำ<input name="minStock" type="number" min="0" step="1" defaultValue={editingProduct?.minStock ?? 0} required /></label>
         </div>
-        <button className="button primary" disabled={busy}>เพิ่มสินค้า</button>
-      </form>}
-      {mode === "receive" && <form onSubmit={event => submit(event, "receiveStock")}>
-        <div className="form-grid">
-          <label>สินค้า<select name="productId" required defaultValue="">
-            <option value="" disabled>เลือกสินค้า</option>
-            {products.map(p => <option key={p.productId} value={p.productId}>{p.sku} · {p.productName} ({p.baseUnit})</option>)}
-          </select></label>
-          <label>จำนวน<input type="number" name="quantity" min="1" step="1" required /></label>
-          <label>เลขอ้างอิง<input name="reference" maxLength={160} /></label>
+        <div className="toolbar">
+          <button className="button primary" disabled={busy}>{editingProduct ? "บันทึกการแก้ไข" : "เพิ่มสินค้า"}</button>
+          {editingProduct && <button type="button" className="button ghost" onClick={() => setEditingProduct(undefined)}>ยกเลิก</button>}
         </div>
-        <button className="button primary" disabled={busy || !products.length}>บันทึกรับเข้า</button>
       </form>}
+      {mode === "receive" && <>
+        <div className="toolbar">
+          <button
+            type="button"
+            className={`button ${!(receiveCreateNew || !products.length) ? "primary" : "ghost"}`}
+            disabled={busy || !products.length}
+            onClick={() => setReceiveCreateNew(false)}
+          >เลือกสินค้าที่มีอยู่</button>
+          <button
+            type="button"
+            className={`button ${(receiveCreateNew || !products.length) ? "primary" : "ghost"}`}
+            disabled={busy}
+            onClick={() => setReceiveCreateNew(true)}
+          >+ สร้างสินค้าใหม่พร้อมรับเข้า</button>
+        </div>
+        {(receiveCreateNew || !products.length) ? (
+          <form onSubmit={event => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const data = Object.fromEntries(new FormData(form));
+            void run(async () => {
+              const { item } = await callWarehouse<{ item: Product }>("createProduct", {
+                sku: typeof data.sku === "string" ? data.sku : "",
+                productName: data.productName,
+                category: data.category,
+                baseUnit: data.baseUnit,
+                minStock: 0,
+                requestId: crypto.randomUUID(),
+              });
+              await callWarehouse("receiveStock", {
+                productId: item.productId,
+                quantity: Number(data.quantity),
+                reference: data.reference,
+                requestId: crypto.randomUUID(),
+              });
+              form.reset();
+              setReceiveCreateNew(false);
+              setNotice(`สร้างสินค้า ${item.productName} (${item.sku}) และรับเข้าเรียบร้อย`);
+              await reload();
+            });
+          }}>
+            <div className="form-grid">
+              <label>ชื่อสิ่งของ<input name="productName" required maxLength={200} /></label>
+              <label>หน่วยนับ<input name="baseUnit" required maxLength={50} placeholder="เช่น กล่อง, ชิ้น, ขวด" /></label>
+              <label>หมวดหมู่<input name="category" required maxLength={100} defaultValue="เวชภัณฑ์" /></label>
+              <label>SKU (ไม่บังคับ)<input name="sku" maxLength={80} placeholder="เว้นว่างเพื่อสร้างอัตโนมัติ" /></label>
+              <label>จำนวนที่รับเข้า<input type="number" name="quantity" min="1" step="1" required /></label>
+              <label>เลขอ้างอิง<input name="reference" maxLength={160} /></label>
+            </div>
+            <button className="button primary" disabled={busy}>สร้างสินค้าและบันทึกรับเข้า</button>
+          </form>
+        ) : (
+          <form onSubmit={event => submit(event, "receiveStock")}>
+            <div className="form-grid">
+              <label>สินค้า<select name="productId" required defaultValue="">
+                <option value="" disabled>เลือกสินค้า</option>
+                {products.map(p => <option key={p.productId} value={p.productId}>{p.sku} · {p.productName} ({p.baseUnit})</option>)}
+              </select></label>
+              <label>จำนวน<input type="number" name="quantity" min="1" step="1" required /></label>
+              <label>เลขอ้างอิง<input name="reference" maxLength={160} /></label>
+            </div>
+            <button className="button primary" disabled={busy}>บันทึกรับเข้า</button>
+          </form>
+        )}
+      </>}
       {mode === "withdraw" && <form onSubmit={event => submit(event, "withdrawStock")}>
         <div className="form-grid">
           <label>สินค้า<select name="productId" required defaultValue="">
@@ -346,6 +407,7 @@ export function Warehouse({ mode }: { mode: Mode }) {
             <button className="button primary" disabled={busy}>เบิกของชิ้นนี้</button>
           </form>}
           {mode === "products" && <>
+            <button className="button ghost" type="button" disabled={busy} onClick={() => setEditingProduct(product)}>แก้ไขชื่อ / ข้อมูลสินค้า</button>
             <label className="warehouse-upload">เปลี่ยนรูปสิ่งของ<input aria-label={`รูป ${product.productName}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = "";

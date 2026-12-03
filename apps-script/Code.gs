@@ -108,6 +108,8 @@ function doPost(event) {
           return { items: ledger.slice().reverse().map(({ requestId, fingerprint, ...row }) => row) };
         case "createProduct":
           return { item: createWarehouseProduct_(products, productRows, balances, body) };
+        case "updateProduct":
+          return { item: updateWarehouseProduct_(products, productRows, balances, body) };
         case "receiveStock":
           return { transaction: recordWarehouseMovement_(transactions, productRows, ledger, balances, body, "IN") };
         case "withdrawStock":
@@ -247,8 +249,42 @@ function warehouseBarcode_(spreadsheet, products, balances, body) {
   return { ...record, productName: product.productName, sku: product.sku };
 }
 
+function nextWarehouseSku_(products) {
+  let index = products.length + 1;
+  let candidate = "MTH-" + String(index).padStart(4, "0");
+  while (products.some((row) => row.sku === candidate)) {
+    index += 1;
+    candidate = "MTH-" + String(index).padStart(4, "0");
+  }
+  return candidate;
+}
+
 function createWarehouseProduct_(sheet, products, balances, body) {
   const requestId = warehouseText_(body.requestId, 100);
+  const rawSku = typeof body.sku === "string" && body.sku.trim() ? warehouseText_(body.sku, 80).toUpperCase() : "";
+  const baseFields = {
+    productName: warehouseText_(body.productName, 200),
+    category: warehouseText_(body.category, 100),
+    baseUnit: warehouseText_(body.baseUnit, 50),
+    minStock: warehouseInteger_(body.minStock, 0),
+  };
+  const fingerprint = JSON.stringify({ sku: rawSku, ...baseFields });
+  const previous = products.find((row) => row.requestId === requestId);
+  if (previous) {
+    if (previous.fingerprint !== fingerprint) failWarehouse_("REQUEST_CONFLICT");
+    return publicProduct_(previous, balances);
+  }
+  const sku = rawSku || nextWarehouseSku_(products);
+  if (products.some((row) => row.sku === sku)) failWarehouse_("DUPLICATE_SKU");
+  const row = { productId: Utilities.getUuid(), sku, ...baseFields, active: true, requestId, fingerprint };
+  appendWarehouseRow_(sheet, "Products", row);
+  return publicProduct_(row, balances);
+}
+
+function updateWarehouseProduct_(sheet, products, balances, body) {
+  const productId = warehouseText_(body.productId, 100);
+  const product = products.find((row) => row.productId === productId && row.active === true);
+  if (!product) failWarehouse_("PRODUCT_NOT_FOUND");
   const fields = {
     sku: warehouseText_(body.sku, 80).toUpperCase(),
     productName: warehouseText_(body.productName, 200),
@@ -256,16 +292,10 @@ function createWarehouseProduct_(sheet, products, balances, body) {
     baseUnit: warehouseText_(body.baseUnit, 50),
     minStock: warehouseInteger_(body.minStock, 0),
   };
-  const fingerprint = JSON.stringify(fields);
-  const previous = products.find((row) => row.requestId === requestId);
-  if (previous) {
-    if (previous.fingerprint !== fingerprint) failWarehouse_("REQUEST_CONFLICT");
-    return publicProduct_(previous, balances);
-  }
-  if (products.some((row) => row.sku === fields.sku)) failWarehouse_("DUPLICATE_SKU");
-  const row = { productId: Utilities.getUuid(), ...fields, active: true, requestId, fingerprint };
-  appendWarehouseRow_(sheet, "Products", row);
-  return publicProduct_(row, balances);
+  if (products.some((row) => row.productId !== productId && row.sku === fields.sku)) failWarehouse_("DUPLICATE_SKU");
+  warehouseCell_(sheet, "Products", productId, "sku")
+    .offset(0, 0, 1, 5).setValues([[fields.sku, fields.productName, fields.category, fields.baseUnit, fields.minStock]]);
+  return publicProduct_({ ...product, ...fields }, balances);
 }
 
 function recordWarehouseMovement_(sheet, products, ledger, balances, body, type) {

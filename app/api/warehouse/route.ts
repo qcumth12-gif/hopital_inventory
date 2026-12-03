@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyLineIdToken } from "@/lib/line-auth";
 
 const actions = new Set([
-  "getCurrentUser", "listProducts", "listTransactions", "createProduct", "deleteProduct",
+  "getCurrentUser", "listProducts", "listTransactions", "createProduct", "updateProduct", "deleteProduct",
   "receiveStock", "withdrawStock", "listUsers", "createUser", "updateUser", "deleteUser",
   "lookupBarcode", "allocateBarcode", "attachBarcodePng", "registerBarcode",
   "setProductPhoto", "getProductPhoto", "identify",
