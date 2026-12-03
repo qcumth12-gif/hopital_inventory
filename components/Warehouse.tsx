@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Camera } from "lucide-react";
 import { BarcodeCamera } from "./BarcodeCamera";
+import { PhotoCamera } from "./PhotoCamera";
 import { PageHeader } from "./PageHeader";
 import { getLiff, waitForLine } from "./layout/LineProfile";
 
@@ -23,6 +24,9 @@ type ScanTarget =
   | { kind: "selectProduct" }
   | { kind: "newProductBarcode" }
   | { kind: "registerProductBarcode"; productId: string };
+type PhotoTarget =
+  | { kind: "draft" }
+  | { kind: "product"; product: Product };
 
 function playScanTone(audio: AudioContext | null) {
   if (!audio || audio.state !== "running") return;
@@ -135,6 +139,8 @@ export function Warehouse({ mode }: { mode: Mode }) {
   const [scanInput, setScanInput] = useState("");
   const [registerBarcodes, setRegisterBarcodes] = useState<Record<string, string>>({});
   const [scanTarget, setScanTarget] = useState<ScanTarget>();
+  const [draftPhoto, setDraftPhoto] = useState("");
+  const [photoTarget, setPhotoTarget] = useState<PhotoTarget>();
   const [preview, setPreview] = useState<{ url: string; name: string; download?: string }>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -205,7 +211,11 @@ export function Warehouse({ mode }: { mode: Mode }) {
         setPending({ key, id });
         fields.requestId = id;
       }
-      const result = await callWarehouse<{ transaction?: { balanceAfter?: number } }>(action, fields);
+      const result = await callWarehouse<{ item?: Product; transaction?: { balanceAfter?: number } }>(action, fields);
+      if (action === "createProduct" && draftPhoto && result.item?.productId) {
+        await callWarehouse("setProductPhoto", { productId: result.item.productId, jpeg: draftPhoto });
+        setDraftPhoto("");
+      }
       setPending(undefined);
       form.reset();
       setEditing(undefined);
@@ -218,6 +228,22 @@ export function Warehouse({ mode }: { mode: Mode }) {
       setNotice("บันทึกเรียบร้อย");
       await reload();
     });
+  }
+
+  function handlePhotoCaptured(jpeg: string) {
+    const target = photoTarget;
+    setPhotoTarget(undefined);
+    if (!target) return;
+    if (target.kind === "draft") {
+      setDraftPhoto(jpeg);
+      setNotice("ถ่ายรูปสินค้าแล้ว (จะบันทึกเมื่อกดสร้างสินค้า)");
+    } else {
+      void run(async () => {
+        await callWarehouse("setProductPhoto", { productId: target.product.productId, jpeg });
+        setNotice("บันทึกรูปแล้ว");
+        await showPhoto(target.product);
+      });
+    }
   }
 
   async function lookupBarcodeByCode(barcode: string) {
@@ -299,6 +325,20 @@ export function Warehouse({ mode }: { mode: Mode }) {
           <label>หน่วยนับ<input name="baseUnit" required maxLength={50} defaultValue={editingProduct?.baseUnit} /></label>
           <label>ยอดขั้นต่ำ<input name="minStock" type="number" min="0" step="1" defaultValue={editingProduct?.minStock ?? 0} required /></label>
         </div>
+        {!editingProduct && <>
+          <div className="toolbar">
+            <button type="button" className="button ghost" disabled={busy} onClick={() => setPhotoTarget({ kind: "draft" })}>
+              <Camera size={18} /> ถ่ายรูปสินค้า
+            </button>
+            <label className="button ghost">เลือกรูปจากเครื่อง<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void run(async () => setDraftPhoto(await resizePhoto(file)));
+            }} /></label>
+            {draftPhoto && <button type="button" className="button ghost" onClick={() => setDraftPhoto("")}>ลบรูป</button>}
+          </div>
+          {draftPhoto && <p><Image unoptimized src={`data:image/jpeg;base64,${draftPhoto}`} alt="ตัวอย่างรูปสินค้า" width={120} height={120} /></p>}
+        </>}
         <div className="toolbar">
           <button className="button primary" disabled={busy}>{editingProduct ? "บันทึกการแก้ไข" : "เพิ่มสินค้า"}</button>
           {editingProduct && <button type="button" className="button ghost" onClick={() => setEditingProduct(undefined)}>ยกเลิก</button>}
@@ -343,6 +383,10 @@ export function Warehouse({ mode }: { mode: Mode }) {
               if (barcodeValue) {
                 await callWarehouse("registerBarcode", { productId: item.productId, barcode: barcodeValue });
               }
+              if (draftPhoto) {
+                await callWarehouse("setProductPhoto", { productId: item.productId, jpeg: draftPhoto });
+                setDraftPhoto("");
+              }
               form.reset();
               setNewBarcode("");
               setReceiveCreateNew(false);
@@ -364,7 +408,17 @@ export function Warehouse({ mode }: { mode: Mode }) {
               <button type="button" className="button ghost" disabled={busy} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "newProductBarcode" }); }}>
                 <Camera size={18} /> สแกนบาร์โค้ดด้วยกล้อง
               </button>
+              <button type="button" className="button ghost" disabled={busy} onClick={() => setPhotoTarget({ kind: "draft" })}>
+                <Camera size={18} /> ถ่ายรูปสินค้า
+              </button>
+              <label className="button ghost">เลือกรูปจากเครื่อง<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) void run(async () => setDraftPhoto(await resizePhoto(file)));
+              }} /></label>
+              {draftPhoto && <button type="button" className="button ghost" onClick={() => setDraftPhoto("")}>ลบรูป</button>}
             </div>
+            {draftPhoto && <p><Image unoptimized src={`data:image/jpeg;base64,${draftPhoto}`} alt="ตัวอย่างรูปสินค้า" width={120} height={120} /></p>}
           </form>
         ) : (
           <form onSubmit={event => submit(event, "receiveStock")}>
@@ -473,14 +527,19 @@ export function Warehouse({ mode }: { mode: Mode }) {
           </form>}
           {mode === "products" && <>
             <button className="button ghost" type="button" disabled={busy} onClick={() => setEditingProduct(product)}>แก้ไขชื่อ / ข้อมูลสินค้า</button>
-            <label className="warehouse-upload">เปลี่ยนรูปสิ่งของ<input aria-label={`รูป ${product.productName}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              if (file) void run(async () => {
-                await callWarehouse("setProductPhoto", { productId: product.productId, jpeg: await resizePhoto(file) });
-                setNotice("บันทึกรูปแล้ว"); await showPhoto(product);
-              });
-            }} /></label>
+            <div className="toolbar">
+              <button className="button ghost" type="button" disabled={busy} onClick={() => setPhotoTarget({ kind: "product", product })}>
+                <Camera size={18} /> ถ่ายรูปสินค้า
+              </button>
+              <label className="button ghost">เลือกรูปจากเครื่อง<input className="sr-only" aria-label={`รูป ${product.productName}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) void run(async () => {
+                  await callWarehouse("setProductPhoto", { productId: product.productId, jpeg: await resizePhoto(file) });
+                  setNotice("บันทึกรูปแล้ว"); await showPhoto(product);
+                });
+              }} /></label>
+            </div>
             <form className="form-grid" onSubmit={event => {
               event.preventDefault();
               const barcode = (registerBarcodes[product.productId] ?? "").trim();
@@ -522,5 +581,6 @@ export function Warehouse({ mode }: { mode: Mode }) {
       </figure>}
     </div>}
     {scanTarget && <BarcodeCamera onDetected={handleCameraDetected} onClose={() => setScanTarget(undefined)} />}
+    {photoTarget && <PhotoCamera onCapture={handlePhotoCaptured} onClose={() => setPhotoTarget(undefined)} />}
   </>;
 }
