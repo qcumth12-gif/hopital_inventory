@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
     if (!response.ok) return reply("SERVICE_UNAVAILABLE", 502);
     const result = await response.json();
     return NextResponse.json(result, {
-      status: result.success ? 200 : result.code === "FORBIDDEN" ? 403 : 400,
+      status: result.success ? 200 : result.code === "FORBIDDEN" || result.code === "PENDING_APPROVAL" ? 403 : 400,
       headers: { "Cache-Control": "no-store" },
     });
   } catch {

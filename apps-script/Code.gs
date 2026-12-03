@@ -72,8 +72,20 @@ function doPost(event) {
       const users = warehouseSheet_(spreadsheet, "Users");
       const userRows = warehouseRows_(users, "Users");
       // The web backend must obtain this ID from a verified LIFF ID token.
-      const actor = userRows.find((user) => user.lineUserId === body.actorLineUserId && user.active === true);
-      if (!actor) failWarehouse_("FORBIDDEN");
+      const actor = userRows.find((user) => user.lineUserId === body.actorLineUserId);
+      if (!actor) {
+        if (body.action === "getCurrentUser") {
+          appendWarehouseRow_(users, "Users", {
+            lineUserId: body.actorLineUserId,
+            displayName: safeDisplayName_(body.displayName),
+            role: "STAFF",
+            active: false,
+          });
+          failWarehouse_("PENDING_APPROVAL");
+        }
+        failWarehouse_("FORBIDDEN");
+      }
+      if (actor.active !== true) failWarehouse_("PENDING_APPROVAL");
       const staffActions = ["listProducts", "getCurrentUser", "lookupBarcode", "getProductPhoto"];
       if (!staffActions.includes(body.action) && actor.role !== "ADMIN") failWarehouse_("FORBIDDEN");
       const productRows = warehouseRows_(products, "Products");
@@ -328,6 +340,12 @@ function appendWarehouseRow_(sheet, name, record) {
   const range = sheet.getRange(row, 1, 1, headers.length);
   range.setNumberFormats([values.map((value) => typeof value === "string" ? "@" : "General")]);
   range.setValues([values]);
+}
+
+function safeDisplayName_(value) {
+  if (typeof value !== "string") return "ผู้ใช้ LINE";
+  const text = value.trim().replace(/^[=+@\-]+/, "").slice(0, 120).trim();
+  return text || "ผู้ใช้ LINE";
 }
 
 function warehouseText_(value, maxLength) {

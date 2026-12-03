@@ -9,6 +9,7 @@ import {
   PackageCheck,
   ScanLine,
   ShieldCheck,
+  Users,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { careName, hospitalName } from "@/lib/branding";
@@ -24,6 +25,7 @@ const adminNav = [
   { href: "/admin/products", label: "สินค้า", icon: ClipboardList },
   { href: "/admin/receive", label: "รับเข้าคลัง", icon: PackageCheck },
   { href: "/admin/transactions", label: "ประวัติรับเข้า", icon: History },
+  { href: "/admin/users", label: "จัดการผู้ใช้", icon: Users },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {

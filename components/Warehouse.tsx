@@ -40,6 +40,7 @@ const titles = {
 const messages: Record<string, string> = {
   UNAUTHORIZED: "กรุณาเข้าสู่ระบบด้วย LINE",
   FORBIDDEN: "บัญชี LINE นี้ไม่มีสิทธิ์เข้าถึง",
+  PENDING_APPROVAL: "บัญชี LINE นี้ส่งคำขอเข้าใช้งานแล้ว กรุณารอผู้ดูแลระบบอนุมัติ",
   NOT_CONFIGURED: "ยังไม่ได้ตั้งค่าการเชื่อมต่อระบบคลัง",
   DUPLICATE_SKU: "SKU นี้มีอยู่ในระบบแล้ว",
   PRODUCT_HAS_STOCK: "สินค้ายังมียอดคงเหลือ",
@@ -136,7 +137,8 @@ export function Warehouse({ mode }: { mode: Mode }) {
     }
   }
   const reload = useCallback(async () => {
-    const { user } = await callWarehouse<{ user: User }>("getCurrentUser");
+    const displayName = getLiff()?.getDecodedIDToken?.()?.name;
+    const { user } = await callWarehouse<{ user: User }>("getCurrentUser", displayName ? { displayName } : {});
     setActor(user);
     window.dispatchEvent(new CustomEvent("warehouse-user-loaded", {
       detail: { displayName: user.displayName, role: user.role },
@@ -203,11 +205,20 @@ export function Warehouse({ mode }: { mode: Mode }) {
   return <>
     <PageHeader title={titles[mode]} description="คลังเวชภัณฑ์ MAIN" />
     {error && <p className="inline-error" role="alert">{error}</p>}
-    {!actor && error === messages.FORBIDDEN && <div className="panel">
-      <button className="button ghost" disabled={busy} onClick={() => void run(async () => {
-        setOwnId((await callWarehouse<{ lineUserId: string }>("identify")).lineUserId);
-        setError(messages.FORBIDDEN);
-      })}>ดู LINE User ID ของฉัน</button>
+    {!actor && error === messages.UNAUTHORIZED && <div className="panel">
+      <button className="button primary" disabled={busy} onClick={() => getLiff()?.login()}>
+        เข้าสู่ระบบด้วย LINE
+      </button>
+    </div>}
+    {!actor && (error === messages.FORBIDDEN || error === messages.PENDING_APPROVAL) && <div className="panel">
+      <div className="toolbar">
+        <button className="button primary" disabled={busy} onClick={() => void run(reload)}>ตรวจสอบสถานะอีกครั้ง</button>
+        <button className="button ghost" disabled={busy} onClick={() => void run(async () => {
+          const previousError = error;
+          setOwnId((await callWarehouse<{ lineUserId: string }>("identify")).lineUserId);
+          setError(previousError);
+        })}>ดู LINE User ID ของฉัน</button>
+      </div>
       {ownId && <p><code>{ownId}</code></p>}
     </div>}
     {notice && <p role="status">{notice}</p>}
@@ -250,14 +261,29 @@ export function Warehouse({ mode }: { mode: Mode }) {
           <button className="button primary" disabled={busy}>{editing ? "บันทึกผู้ใช้" : "เพิ่มผู้ใช้"}</button>
           {editing && <button type="button" className="button ghost" onClick={() => setEditing(undefined)}>ยกเลิก</button>}
         </form>
-        {users.map(user => <div className="checkout-item" key={user.lineUserId}>
-          <span>{user.role}</span><div><strong>{user.displayName}</strong><small>{user.lineUserId} · {user.active ? "ใช้งาน" : "ปิดใช้งาน"}</small></div>
+        {users.some(user => !user.active) && <>
+          <h3>คำขอรออนุมัติใช้งาน</h3>
+          {users.filter(user => !user.active).map(user => <div className="checkout-item" key={user.lineUserId}>
+            <span>{user.role}</span>
+            <div><strong>{user.displayName}</strong><small>{user.lineUserId} · รออนุมัติ</small></div>
+            <div>
+              <button className="button primary" disabled={busy} onClick={() => void run(async () => {
+                await callWarehouse("updateUser", { lineUserId: user.lineUserId, displayName: user.displayName, role: user.role });
+                setNotice(`อนุมัติผู้ใช้ ${user.displayName} แล้ว`);
+                await reload();
+              })}>อนุมัติใช้งาน</button>
+              <button className="button ghost" onClick={() => setEditing(user)} disabled={busy}>แก้ไข</button>
+            </div>
+          </div>)}
+        </>}
+        {users.filter(user => user.active).map(user => <div className="checkout-item" key={user.lineUserId}>
+          <span>{user.role}</span><div><strong>{user.displayName}</strong><small>{user.lineUserId} · ใช้งาน</small></div>
           <div><button className="button ghost" onClick={() => setEditing(user)} disabled={busy}>แก้ไข</button>
-            {user.active && <button className="button ghost" disabled={busy} onClick={() => {
+            <button className="button ghost" disabled={busy} onClick={() => {
               if (window.confirm(`ปิดใช้งานบัญชี ${user.displayName}?`)) void run(async () => {
                 await callWarehouse("deleteUser", { lineUserId: user.lineUserId }); await reload();
               });
-            }}>ปิดใช้งาน</button>}</div>
+            }}>ปิดใช้งาน</button></div>
         </div>)}
       </>}
       {mode === "transactions" && (movements.length ? movements.map(tx => <p key={tx.transactionId}>
