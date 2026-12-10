@@ -2,11 +2,13 @@
 
 import Image from "next/image";
 import { usePathname } from "next/navigation";
+import { ChevronDown, LogOut } from "lucide-react";
 import { useEffect, useState } from "react";
 
 type Profile = { displayName: string; pictureUrl?: string; role?: string };
 
 const PROFILE_KEY = "wh_profile";
+const ROLE_LABEL: Record<string, string> = { ADMIN: "ผู้ดูแลระบบ", STAFF: "เจ้าหน้าที่คลังสินค้า" };
 
 // The login page saves the LINE profile here, so other pages need not load LIFF.
 export function saveProfile(profile: Profile) {
@@ -67,9 +69,16 @@ export function LineProfile() {
       </span>
       <span className="user-chip-details">
         <strong>{name}</strong>
-        {profile?.role && <small>{profile.role}</small>}
+        {profile?.role && <small>{ROLE_LABEL[profile.role] ?? profile.role}</small>}
       </span>
-      {profile && <button type="button" className="logout-button" onClick={() => void logout()}>ออกจากระบบ</button>}
+      {profile && (
+        <details className="user-menu">
+          <summary aria-label="เมนูผู้ใช้"><ChevronDown size={16} aria-hidden="true" /></summary>
+          <div className="user-menu-panel">
+            <button type="button" onClick={() => void logout()}><LogOut size={15} aria-hidden="true" /> ออกจากระบบ</button>
+          </div>
+        </details>
+      )}
     </div>
   );
 }

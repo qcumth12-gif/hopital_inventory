@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { LineProfile } from "./LineProfile";
 import Link from "next/link";
+import { HeartHandshake } from "lucide-react";
 import { MobileNav, SideNav } from "./SideNav";
 import { TopBar } from "./TopBar";
 import type { ReactNode } from "react";
@@ -16,6 +17,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Link>
 
         <SideNav />
+
+        <div className="sidebar-card" aria-hidden="true">
+          <HeartHandshake size={34} />
+          <p>ร่วมดูแลด้วยหัวใจ<br />เพื่อคุณภาพชีวิตที่ดีกว่า</p>
+        </div>
 
       </aside>
 

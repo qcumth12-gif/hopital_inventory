@@ -204,26 +204,34 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
       return { items: rows.map(publicProduct) };
     }
     case "getDashboard": {
-      // Products, 30 days of daily IN/OUT, this month's totals and the 8 newest movements, in one reply.
+      // Products, 90 days of daily IN/OUT (the page picks 7/30/90), month totals with last month's
+      // comparison, and the 8 newest movements with who did them, in one reply.
       const now = new Date();
-      const days = 30;
+      const days = 90;
       const firstDay = bangkokDay(new Date(now.getTime() - (days - 1) * 86_400_000));
-      const monthStart = `${bangkokDay(now).slice(0, 7)}-01`;
-      const since = new Date(`${firstDay < monthStart ? firstDay : monthStart}T00:00:00+07:00`).toISOString();
+      const [year, month] = bangkokDay(now).split("-").map(Number);
+      const prevMonthStart = month === 1 ? `${year - 1}-12-01` : `${year}-${String(month - 1).padStart(2, "0")}-01`;
+      const since = new Date(`${firstDay < prevMonthStart ? firstDay : prevMonthStart}T00:00:00+07:00`).toISOString();
       const [products, movements, recent] = await Promise.all([
         selectAll<ProductRow>((from, to) => db.from("products").select(PRODUCT_COLUMNS)
           .eq("active", true).order("created_at").order("sku").range(from, to)),
         selectAll<{ created_at: string; type: string; quantity: number }>((from, to) => db.from("inventory_transactions")
           .select("created_at, type, quantity").gte("created_at", since).order("seq").range(from, to)),
-        db.from("inventory_transactions").select("transaction_id, created_at, type, product_name, quantity")
+        db.from("inventory_transactions")
+          .select("transaction_id, created_at, type, product_name, quantity, product:products(base_unit), actor:warehouse_users(display_name)")
           .order("seq", { ascending: false }).limit(8),
       ]);
+      type RecentRow = {
+        transaction_id: string; created_at: string; type: string; product_name: string; quantity: number;
+        product: { base_unit: string } | null; actor: { display_name: string } | null;
+      };
       return {
         items: products.map(publicProduct),
         ...summarizeMovements(movements, now, days),
-        recent: (check(recent) ?? []).map((row) => ({
+        recent: ((check(recent) ?? []) as unknown as RecentRow[]).map((row) => ({
           transactionId: row.transaction_id, timestamp: new Date(row.created_at).toISOString(),
           type: row.type, productName: row.product_name, quantity: row.quantity,
+          unit: row.product?.base_unit ?? "", operator: row.actor?.display_name ?? "",
         })),
       };
     }

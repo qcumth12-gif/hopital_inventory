@@ -42,3 +42,22 @@ describe("summarizeMovements", () => {
     expect(result.daily.at(-1)).toEqual({ date: "2026-12-10", in: 0, out: 4 });
   });
 });
+
+describe("summarizeMovements previous month", () => {
+  const now = new Date("2026-12-10T05:00:00Z"); // 10 Dec Bangkok
+  it("compares month-to-date with the same days of the month before", () => {
+    const result = summarizeMovements([
+      { created_at: "2026-11-05T03:00:00Z", type: "OUT", quantity: 8 },  // inside 1–10 Nov
+      { created_at: "2026-11-20T03:00:00Z", type: "OUT", quantity: 99 }, // after day 10: not compared
+      { created_at: "2026-11-09T03:00:00Z", type: "IN", quantity: 3 },
+      { created_at: "2026-12-02T03:00:00Z", type: "OUT", quantity: 4 },
+    ], now, 90);
+    expect(result.prevMonthOut).toBe(8);
+    expect(result.prevMonthIn).toBe(3);
+    expect(result.monthOut).toBe(4);
+    expect(result.daily).toHaveLength(90);
+  });
+  it("is zero with no history", () => {
+    expect(summarizeMovements([], now, 30)).toMatchObject({ prevMonthIn: 0, prevMonthOut: 0 });
+  });
+});
