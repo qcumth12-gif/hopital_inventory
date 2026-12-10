@@ -248,10 +248,14 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
     }
     case "listTransactions": {
       const rows = await selectAll<Record<string, unknown>>((from, to) => db.from("inventory_transactions")
-        .select("transaction_id, created_at, type, product_id, product_name, quantity, balance_after, reference")
+        .select("transaction_id, created_at, type, product_id, product_name, quantity, balance_after, reference, product:products(sku, base_unit), actor:warehouse_users(display_name)")
         .order("seq", { ascending: false }).range(from, to));
+      const one = <T,>(v: unknown) => (Array.isArray(v) ? v[0] : v) as T | undefined;
       return {
         items: rows.map((row) => ({
+          sku: one<{ sku: string }>(row.product)?.sku ?? "",
+          unit: one<{ base_unit: string }>(row.product)?.base_unit ?? "",
+          operator: one<{ display_name: string }>(row.actor)?.display_name ?? "",
           transactionId: row.transaction_id,
           timestamp: new Date(row.created_at as string).toISOString(),
           type: row.type,

@@ -22,6 +22,9 @@ import { MovementCart, WithdrawCart, type MovementKind } from "./WithdrawCart";
 import { ProductSummary } from "./ProductSummary";
 import { ProductEditDialog } from "./ProductEditDialog";
 import { BarcodeSection, MissingBarcodes } from "./BarcodeSection";
+import { TransactionHistory } from "./TransactionHistory";
+import { monthKey, monthLabel, monthTotals, thaiDateTime, type HistoryRow } from "@/lib/movement-history";
+import { buildXlsx } from "@/lib/xlsx";
 import { withRequestIds, type CartItem } from "@/lib/withdraw-cart";
 
 type Product = {
@@ -29,10 +32,7 @@ type Product = {
   baseUnit: string; quantity: number; minStock: number; photoUrl?: string; barcode?: string;
 };
 type User = { lineUserId: string; displayName: string; role: "ADMIN" | "STAFF"; active: boolean };
-type Movement = {
-  transactionId: string; timestamp: string; type?: string;
-  productName: string; quantity: number; balanceAfter?: number; reference?: string;
-};
+type Movement = HistoryRow;
 type Mode = "overview" | "stock" | "products" | "receive" | "withdraw" | "users" | "scan" | "transactions";
 type ScanTarget =
   | { kind: "lookup" }
@@ -469,6 +469,37 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     });
   }
 
+  /** Downloads an .xlsx with one sheet per month (newest first). */
+  function exportHistory(months: string[]) {
+    const sheets = months.map((month) => {
+      const rows = movements.filter((r) => monthKey(r.timestamp) === month);
+      const totals = monthTotals(rows);
+      return {
+        name: monthLabel(month),
+        columns: [
+          { header: "วันที่ / เวลา", width: 18 }, { header: "ประเภท", width: 10 }, { header: "SKU", width: 12 },
+          { header: "สินค้า", width: 32 }, { header: "จำนวน", width: 10 }, { header: "หน่วย", width: 10 },
+          { header: "คงเหลือหลังทำรายการ", width: 20 }, { header: "อ้างอิง / ผู้เบิก", width: 26 }, { header: "ผู้ทำรายการ", width: 20 },
+        ],
+        rows: [
+          ...rows.map((r) => [thaiDateTime(r.timestamp), r.type === "OUT" ? "เบิกออก" : "รับเข้า", r.sku, r.productName,
+            r.quantity, r.unit, r.balanceAfter, r.reference, r.operator]),
+          [],
+          ["รวมรับเข้า", "", "", "", totals.in],
+          ["รวมเบิกออก", "", "", "", totals.out],
+          ["จำนวนรายการ", "", "", "", totals.count],
+        ],
+      };
+    });
+    const bytes = buildXlsx(sheets);
+    const url = URL.createObjectURL(new Blob([bytes.slice().buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = months.length === 1 ? `ประวัติคลัง ${monthLabel(months[0])}.xlsx` : "ประวัติคลัง ทุกเดือน.xlsx";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   async function showPhoto(product: Product) {
     if (product.photoUrl) return setPreview({ url: product.photoUrl, name: product.productName });
     const photo = await callWarehouse<{ mime: string; data: string }>("getProductPhoto", { productId: product.productId });
@@ -688,12 +719,8 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
             }}>ปิดใช้งาน</button></div>
         </div>)}
       </>}
-      {mode === "transactions" && (movements.length ? movements.map(tx => <p key={tx.transactionId}>
-        {new Date(tx.timestamp).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })} · {tx.productName} ·{" "}
-        {tx.type === "OUT" ? `เบิก -${tx.quantity}` : `รับเข้า +${tx.quantity}`}
-        {typeof tx.balanceAfter === "number" ? ` · คงเหลือ ${tx.balanceAfter}` : ""}
-        {tx.reference ? ` · ${tx.reference}` : ""}
-      </p>) : <p>ยังไม่มีประวัติรับเข้า / เบิกออก</p>)}
+      {mode === "transactions" && <TransactionHistory rows={movements} onExport={exportHistory} />}
+
       {mode === "scan" && <form onSubmit={event => {
         event.preventDefault();
         if (busy || !scanInput.trim()) return;

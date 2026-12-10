@@ -21,7 +21,7 @@ export const staffNav: NavItem[] = [
 
 export const adminNav: NavItem[] = [
   { href: "/admin", label: "ศูนย์ควบคุม", icon: ShieldCheck },
-  { href: "/admin/transactions", label: "ประวัติรับเข้า", icon: History },
+  { href: "/admin/transactions", label: "ประวัติรับ-เบิก", icon: History },
   { href: "/admin/users", label: "จัดการผู้ใช้", icon: Users },
 ];
 
