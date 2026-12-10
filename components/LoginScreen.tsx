@@ -28,13 +28,15 @@ export function LoginScreen() {
   const [status, setStatus] = useState<LoginStatus>(liffId ? "loading" : "not-configured");
   const [lineUserId, setLineUserId] = useState("");
 
-  async function signIn() {
+  // interactive = the user pressed the button. Without it we only finish a sign-in that already exists.
+  async function signIn(interactive: boolean) {
     const liff = (window as Window & { liff?: Liff }).liff;
     if (!liff || !liffId) return setStatus("not-configured");
     try {
       setStatus("loading");
       await liff.init({ liffId });
       if (!liff.isLoggedIn()) {
+        if (!interactive) return setStatus("signed-out");
         // Stop instead of looping forever if LINE keeps sending us back signed out.
         if (!recordLoginAttempt(sessionStorage, Date.now())) return setStatus("loop");
         liff.login({ redirectUri: window.location.href });
@@ -65,9 +67,9 @@ export function LoginScreen() {
   return (
     <>
       {liffId && <Script src="https://static.line-scdn.net/liff/edge/2/sdk.js"
-        onReady={() => { void signIn(); }} onError={() => setStatus("error")} />}
+        onReady={() => { void signIn(false); }} onError={() => setStatus("error")} />}
       <LoginView status={status} lineUserId={lineUserId}
-        onSignIn={() => { clearLoginAttempts(sessionStorage); void signIn(); }} />
+        onSignIn={() => { clearLoginAttempts(sessionStorage); void signIn(true); }} />
     </>
   );
 }

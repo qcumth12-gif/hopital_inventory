@@ -338,6 +338,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .login-card h1 { margin: 0; font-size: 26px; color: var(--navy); }
 .login-sub { margin: 8px 0 22px; color: var(--muted); font-size: 14px; line-height: 1.6; }
 .login-working { display: flex; gap: 10px; align-items: center; justify-content: center; margin: 0 0 6px; padding: 14px; border-radius: 12px; background: var(--teal-soft); color: var(--navy); font-size: 14px; }
+.login-info { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--teal-soft); color: var(--navy); font-size: 13.5px; line-height: 1.6; text-align: center; }
 .login-alert { display: flex; gap: 10px; align-items: flex-start; text-align: left; margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: #fdecec; color: #8f2f2c; font-size: 13.5px; line-height: 1.6; }
 .login-alert svg { flex-shrink: 0; margin-top: 3px; }
 .login-alert.is-pending { background: #fff3dc; color: #7a4f10; }

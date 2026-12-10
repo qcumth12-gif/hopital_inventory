@@ -44,4 +44,13 @@ describe("LoginView", () => {
     expect(screen.queryByRole("button", { name: /LINE/ })).toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("ยังไม่ได้ตั้งค่า");
   });
+
+  it("waits for the user to press the button when signed out", () => {
+    const onSignIn = vi.fn();
+    render(<LoginView status="signed-out" lineUserId="" onSignIn={onSignIn} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("กดปุ่มด้านล่าง");
+    fireEvent.click(screen.getByRole("button", { name: /เข้าสู่ระบบด้วย LINE/ }));
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+  });
 });

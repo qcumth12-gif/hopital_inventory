@@ -5,10 +5,11 @@ import { Bell, Check, CircleAlert, Clock, Copy, MessageCircle, ScanLine, ShieldC
 import { useState } from "react";
 import { careName, hospitalName } from "@/lib/branding";
 
-export type LoginStatus = "loading" | "signing-in" | "pending" | "forbidden" | "error" | "not-configured" | "loop";
+export type LoginStatus = "loading" | "signed-out" | "signing-in" | "pending" | "forbidden" | "error" | "not-configured" | "loop";
 
 const MESSAGES: Record<LoginStatus, string> = {
   loading: "กำลังเชื่อมต่อ LINE…",
+  "signed-out": "กดปุ่มด้านล่างเพื่อเข้าสู่ระบบด้วยบัญชี LINE ของคุณ",
   "signing-in": "กำลังเข้าสู่ระบบ…",
   pending: "บัญชีของคุณรอผู้ดูแลระบบอนุมัติ ส่ง LINE User ID ด้านล่างให้ผู้ดูแล แล้วกดตรวจสอบอีกครั้ง",
   forbidden: "บัญชีนี้ไม่มีสิทธิ์ใช้งานระบบ กรุณาติดต่อผู้ดูแลระบบ",
@@ -74,6 +75,8 @@ export function LoginView({ status, lineUserId, onSignIn }: { status: LoginStatu
 
           {working ? (
             <p className="login-working" role="status"><span className="login-spinner" aria-hidden="true" />{MESSAGES[status]}</p>
+          ) : status === "signed-out" ? (
+            <p className="login-info" role="status">{MESSAGES[status]}</p>
           ) : (
             <p className={`login-alert ${status === "pending" ? "is-pending" : ""}`} role="alert">
               <Icon size={18} aria-hidden="true" /><span>{MESSAGES[status]}</span>
