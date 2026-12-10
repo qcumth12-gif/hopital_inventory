@@ -60,3 +60,16 @@ describe("logged-out flag", () => {
     expect(isLoggedOut(s)).toBe(false);
   });
 });
+
+import { staleTokenRecovery } from "@/lib/login-guard";
+
+describe("staleTokenRecovery", () => {
+  it("reloads inside the LINE app to get a fresh token", () =>
+    expect(staleTokenRecovery("UNAUTHORIZED", true, false)).toBe("reload"));
+  it("signs in to LINE again in an outside browser", () =>
+    expect(staleTokenRecovery("UNAUTHORIZED", false, false)).toBe("relogin"));
+  it("tries only once", () =>
+    expect(staleTokenRecovery("UNAUTHORIZED", true, true)).toBe("none"));
+  it("leaves other errors alone", () =>
+    expect(staleTokenRecovery("FORBIDDEN", false, false)).toBe("none"));
+});

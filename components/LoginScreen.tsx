@@ -2,8 +2,8 @@
 
 import Script from "next/script";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
-import { clearLoggedOut, clearLoginAttempts, isLoggedOut, recordLoginAttempt } from "@/lib/login-guard";
+import { useRef, useState } from "react";
+import { clearLoggedOut, clearLoginAttempts, clearTokenRetried, isLoggedOut, markTokenRetried, recordLoginAttempt, staleTokenRecovery, tokenRetried } from "@/lib/login-guard";
 import { saveProfile } from "./layout/LineProfile";
 import { LoginView, type LoginStatus } from "./LoginView";
 
@@ -29,6 +29,8 @@ export function LoginScreen() {
   const next = safeNext(useSearchParams().get("next"));
   const [status, setStatus] = useState<LoginStatus>(liffId ? "loading" : "not-configured");
   const [lineUserId, setLineUserId] = useState("");
+  // liff.init must run once per page; the button reuses the first call.
+  const initialized = useRef<Promise<void> | null>(null);
 
   // interactive = the user pressed the button. Without it we only finish a sign-in that already exists.
   async function signIn(interactive: boolean) {
@@ -36,7 +38,8 @@ export function LoginScreen() {
     if (!liff || !liffId) return setStatus("not-configured");
     try {
       setStatus("loading");
-      await liff.init({ liffId });
+      initialized.current ??= liff.init({ liffId });
+      await initialized.current;
       if (interactive) clearLoggedOut(localStorage);
       else if (isLoggedOut(localStorage)) {
         // The user chose to log out: forget the LINE login too and wait for the button.
@@ -61,8 +64,16 @@ export function LoginScreen() {
       const result = await response.json();
       if (result.success) {
         clearLoginAttempts(sessionStorage);
+        clearTokenRetried(sessionStorage);
         saveProfile({ displayName: result.user.displayName, role: result.user.role, pictureUrl: claims?.picture });
         router.replace(next);
+        return;
+      }
+      const recovery = staleTokenRecovery(result.code, liff.isInClient?.() ?? false, tokenRetried(sessionStorage));
+      if (recovery !== "none") {
+        markTokenRetried(sessionStorage);
+        if (recovery === "reload") window.location.reload();
+        else { liff.logout(); liff.login({ redirectUri: window.location.href }); }
         return;
       }
       if (result.lineUserId) setLineUserId(result.lineUserId);
@@ -78,7 +89,7 @@ export function LoginScreen() {
       {liffId && <Script src="https://static.line-scdn.net/liff/edge/2/sdk.js"
         onReady={() => { void signIn(false); }} onError={() => setStatus("error")} />}
       <LoginView status={status} lineUserId={lineUserId}
-        onSignIn={() => { clearLoginAttempts(sessionStorage); void signIn(true); }} />
+        onSignIn={() => { clearLoginAttempts(sessionStorage); clearTokenRetried(sessionStorage); void signIn(true); }} />
     </>
   );
 }

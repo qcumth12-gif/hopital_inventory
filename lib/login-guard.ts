@@ -44,3 +44,17 @@ export function isLoggedOut(storage: Pick<Storage, "getItem">) {
 export function clearLoggedOut(storage: Pick<Storage, "removeItem">) {
   try { storage.removeItem(LOGGED_OUT_KEY); } catch {}
 }
+
+const TOKEN_RETRY_KEY = "wh_token_retry";
+
+/**
+ * The server refused the LINE token (usually because it expired while cached).
+ * Inside the LINE app a reload brings a fresh one; elsewhere sign in to LINE again. Once only.
+ */
+export function staleTokenRecovery(code: string, inClient: boolean, alreadyRetried: boolean): "reload" | "relogin" | "none" {
+  if (code !== "UNAUTHORIZED" || alreadyRetried) return "none";
+  return inClient ? "reload" : "relogin";
+}
+export const tokenRetried = (s: Pick<Storage, "getItem">) => { try { return s.getItem(TOKEN_RETRY_KEY) === "1"; } catch { return true; } };
+export const markTokenRetried = (s: Pick<Storage, "setItem">) => { try { s.setItem(TOKEN_RETRY_KEY, "1"); } catch {} };
+export const clearTokenRetried = (s: Pick<Storage, "removeItem">) => { try { s.removeItem(TOKEN_RETRY_KEY); } catch {} };
