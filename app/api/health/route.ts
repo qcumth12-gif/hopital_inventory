@@ -13,5 +13,7 @@ export async function GET() {
     NEXT_PUBLIC_LIFF_ID: present("NEXT_PUBLIC_LIFF_ID"),
   };
   const ready = Object.values(checks).every((value) => value === true || value === "ok");
-  return NextResponse.json({ ready, checks }, { status: ready ? 200 : 503, headers: { "Cache-Control": "no-store" } });
+  // Optional: only the yearly clean-up of old history needs it.
+  const optional = { CRON_SECRET: (process.env.CRON_SECRET?.length ?? 0) >= 16 };
+  return NextResponse.json({ ready, checks, optional }, { status: ready ? 200 : 503, headers: { "Cache-Control": "no-store" } });
 }
