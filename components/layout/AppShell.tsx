@@ -2,6 +2,7 @@ import Image from "next/image";
 import { LineProfile } from "./LineProfile";
 import Link from "next/link";
 import { MobileNav, SideNav } from "./SideNav";
+import { TopBar } from "./TopBar";
 import type { ReactNode } from "react";
 import { careName, hospitalName } from "@/lib/branding";
 
@@ -24,6 +25,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Image src="/mth-logo.png" className="brand-mark" width={48} height={48} alt="" />
             <span><strong>{hospitalName}</strong><small>{careName}</small></span>
           </Link>
+          <TopBar />
           <LineProfile />
         </header>
         <main className="page-container">{children}</main>

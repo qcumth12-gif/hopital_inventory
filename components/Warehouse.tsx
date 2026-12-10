@@ -9,6 +9,7 @@ import { PhotoCamera } from "./PhotoCamera";
 import { PageHeader } from "./PageHeader";
 import { saveProfile } from "./layout/LineProfile";
 import { Dashboard, type DailyMovement } from "./Dashboard";
+import { stockState } from "@/lib/stock-status";
 
 type Product = {
   productId: string; sku: string; productName: string; category: string;
@@ -181,6 +182,10 @@ export function Warehouse({ mode }: { mode: Mode }) {
     const user = result.actor;
     setActor(user);
     saveProfile({ displayName: user.displayName, role: user.role });
+    if (result.items && (action === "listProducts" || action === "getDashboard")) {
+      const low = (result.items as Product[]).filter((p) => stockState(p) === "low").length;
+      window.dispatchEvent(new CustomEvent("warehouse-alerts", { detail: { low } }));
+    }
     if (action === "listUsers") setUsers(result.items as User[]);
     else if (action === "listTransactions") setMovements(result.items as Movement[]);
     else if (action === "listProducts") setProducts(result.items as Product[]);

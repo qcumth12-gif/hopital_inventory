@@ -209,3 +209,18 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .sidebar-collapsed .brand-mark { width: 44px; height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .sidebar, .app-column { transition: none; } }
+
+/* Top bar: breadcrumb, date, bell. */
+.topbar { justify-content: space-between; gap: 18px; }
+.topbar-main { flex: 1; display: flex; align-items: center; gap: 18px; min-width: 0; }
+.breadcrumb { font-size: 14px; font-weight: 650; color: var(--navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-date { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--navy); background: var(--teal-soft); border-radius: 99px; padding: 6px 12px; white-space: nowrap; }
+.topbar-bell { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; color: var(--navy); }
+.topbar-bell:hover { background: var(--teal-soft); color: var(--teal); }
+.bell-badge { position: absolute; top: 3px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--coral); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; box-shadow: 0 0 0 2px #fff; }
+@media (max-width: 800px) {
+  .breadcrumb, .topbar-date { display: none; }
+  .topbar-main { flex: 0 0 auto; order: 2; }
+  .mobile-brand { flex: 1; }
+  .topbar .user-chip-details, .topbar .logout-button { display: none; }
+}
