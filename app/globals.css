@@ -495,3 +495,17 @@ span.stock-photo { color: var(--muted); opacity: .6; cursor: inherit; }
 @media (prefers-reduced-motion: reduce) { .busy-spinner i { animation-duration: 3s; } }
 .summary-qty { width: 70px; height: 32px; text-align: center; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; margin-right: 4px; }
 .withdraw-summary td .withdraw-cart-remove { display: inline-grid; }
+
+/* Portrait product camera and square crop */
+.scanner-video-wrap.photo-portrait { aspect-ratio: 3 / 4; max-height: 62vh; margin: 0 auto; }
+.cropper-card { width: min(100%, 360px); }
+.cropper-hint { margin: 0 0 12px; font-size: 12px; color: var(--muted); text-align: center; }
+.cropper-frame { position: relative; margin: 0 auto; overflow: hidden; border-radius: 14px; background: #0b2538; touch-action: none; cursor: grab; box-shadow: 0 0 0 3px var(--teal); }
+.cropper-frame:active { cursor: grabbing; }
+.cropper-frame img { position: absolute; left: 50%; top: 50%; max-width: none; user-select: none; pointer-events: none; }
+.cropper-frame::after { content: ""; position: absolute; inset: 0; pointer-events: none; background:
+  linear-gradient(to right, transparent 33.1%, rgba(255,255,255,.35) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.35) 66.7%, transparent 66.9%),
+  linear-gradient(to bottom, transparent 33.1%, rgba(255,255,255,.35) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.35) 66.7%, transparent 66.9%); }
+.cropper-zoom { display: flex; align-items: center; gap: 10px; margin: 14px 4px 4px; color: var(--muted); }
+.cropper-zoom input { flex: 1; accent-color: var(--teal); }
+.cropper-actions { justify-content: space-between; margin: 12px 0 0; }

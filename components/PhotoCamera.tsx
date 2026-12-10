@@ -28,8 +28,10 @@ export function PhotoCamera({ title = "ถ่ายรูปสินค้า",
           audio: false,
           video: {
             facingMode: { ideal: "environment" },
-            width: { ideal: 1280 },
-            height: { ideal: 1080 },
+            // Portrait, like holding the phone upright.
+            width: { ideal: 1080 },
+            height: { ideal: 1440 },
+            aspectRatio: { ideal: 3 / 4 },
           },
         });
         if (!active) {
@@ -67,15 +69,18 @@ export function PhotoCamera({ title = "ถ่ายรูปสินค้า",
   function capture() {
     const video = videoRef.current;
     if (!video || !video.videoWidth || !video.videoHeight) return;
-    const scale = Math.min(1, 1080 / Math.max(video.videoWidth, video.videoHeight));
+    // Keep exactly what the 3:4 portrait preview shows (it crops the stream like object-fit: cover).
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const cropW = Math.min(vw, vh * 3 / 4), cropH = Math.min(vh, vw * 4 / 3);
+    const scale = Math.min(1, 1440 / cropH);
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    canvas.width = Math.max(1, Math.round(cropW * scale));
+    canvas.height = Math.max(1, Math.round(cropH * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(video, (vw - cropW) / 2, (vh - cropH) / 2, cropW, cropH, 0, 0, canvas.width, canvas.height);
     const jpeg = canvas.toDataURL("image/jpeg", 0.82).split(",")[1];
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
@@ -95,7 +100,7 @@ export function PhotoCamera({ title = "ถ่ายรูปสินค้า",
           <p className="inline-error" role="alert">{error}</p>
         ) : (
           <>
-            <div className="scanner-video-wrap">
+            <div className="scanner-video-wrap photo-portrait">
               <video ref={videoRef} playsInline muted autoPlay />
             </div>
             <div className="toolbar" style={{ marginTop: 12, marginBottom: 0 }}>

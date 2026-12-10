@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Camera, ScanLine } from "lucide-react";
 import { BarcodeCamera } from "./BarcodeCamera";
 import { PhotoCamera } from "./PhotoCamera";
+import { PhotoCropper } from "./PhotoCropper";
 import { PageHeader } from "./PageHeader";
 import { saveProfile } from "./layout/LineProfile";
 import { Dashboard, DashboardSkeleton, type DailyMovement, type RecentMovement } from "./Dashboard";
@@ -209,6 +210,8 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [scanTarget, setScanTarget] = useState<ScanTarget>();
   const [draftPhoto, setDraftPhoto] = useState("");
   const [photoTarget, setPhotoTarget] = useState<PhotoTarget>();
+  // A taken or chosen photo waiting to be cropped square, and where it goes afterwards.
+  const [cropping, setCropping] = useState<{ src: string; target: PhotoTarget }>();
   const [preview, setPreview] = useState<{ url: string; name: string; download?: string }>();
   const [cart, setCart] = useState<CartItem[]>([]);
   const [receiveCart, setReceiveCart] = useState<CartItem[]>([]);
@@ -342,7 +345,16 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   function handlePhotoCaptured(jpeg: string) {
     const target = photoTarget;
     setPhotoTarget(undefined);
-    if (!target) return;
+    if (target) setCropping({ src: `data:image/jpeg;base64,${jpeg}`, target });
+  }
+
+  /** A chosen file goes through the same square crop as a camera photo. */
+  async function cropFile(file: File, target: PhotoTarget) {
+    setCropping({ src: `data:image/jpeg;base64,${await resizePhoto(file)}`, target });
+  }
+
+  function applyPhoto(target: PhotoTarget, jpeg: string) {
+    setCropping(undefined);
     if (target.kind === "draft") {
       setDraftPhoto(jpeg);
       setNotice("ถ่ายรูปสินค้าแล้ว (จะบันทึกเมื่อกดสร้างสินค้า)");
@@ -521,7 +533,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
             <label className="button ghost">เลือกรูปจากเครื่อง<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = "";
-              if (file) void run(async () => setDraftPhoto(await resizePhoto(file)));
+              if (file) void run(() => cropFile(file, { kind: "draft" }));
             }} /></label>
             {draftPhoto && <button type="button" className="button ghost" onClick={() => setDraftPhoto("")}>ลบรูป</button>}
           </div>
@@ -604,7 +616,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
               <label className="button ghost">เลือกรูปจากเครื่อง<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = "";
-                if (file) void run(async () => setDraftPhoto(await resizePhoto(file)));
+                if (file) void run(() => cropFile(file, { kind: "draft" }));
               }} /></label>
               {draftPhoto && <button type="button" className="button ghost" onClick={() => setDraftPhoto("")}>ลบรูป</button>}
             </div>
@@ -728,10 +740,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
                 <label className="button ghost">เลือกรูปจากเครื่อง<input className="sr-only" aria-label={`รูป ${product.productName}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = "";
-                  if (file) void run(async () => {
-                    await callWarehouse("setProductPhoto", { productId: product.productId, jpeg: await resizePhoto(file) });
-                    setNotice("บันทึกรูปแล้ว"); refresh();
-                  });
+                  if (file) void run(() => cropFile(file, { kind: "product", product }));
                 }} /></label>
               </>}
             </div>
@@ -789,5 +798,8 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     <BusyOverlay busy={busy} />
     {success && <SuccessCheck key={success.key} message={success.message} detail={success.detail} onDone={closeSuccess} />}
     {photoTarget && <PhotoCamera onCapture={handlePhotoCaptured} onClose={() => setPhotoTarget(undefined)} />}
+    {cropping && <PhotoCropper src={cropping.src}
+      onDone={(jpeg) => applyPhoto(cropping.target, jpeg)}
+      onCancel={() => { const { target } = cropping; setCropping(undefined); setPhotoTarget(target); }} />}
   </>;
 }
