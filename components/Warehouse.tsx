@@ -15,10 +15,9 @@ import { barcodePlan, labelTitle } from "@/lib/barcode-label";
 import { isEan13 } from "@/lib/ean13";
 import { StockTable } from "./StockTable";
 import { PhotoViewer } from "./PhotoViewer";
-import { ProductPicker } from "./ProductPicker";
 import { SuccessCheck, successMessage } from "./SuccessCheck";
 import { BusyOverlay } from "./BusyOverlay";
-import { WithdrawCart } from "./WithdrawCart";
+import { MovementCart, WithdrawCart, type MovementKind } from "./WithdrawCart";
 import { ProductSummary } from "./ProductSummary";
 import { ProductEditDialog } from "./ProductEditDialog";
 import { BarcodeSection, MissingBarcodes } from "./BarcodeSection";
@@ -211,8 +210,8 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [draftPhoto, setDraftPhoto] = useState("");
   const [photoTarget, setPhotoTarget] = useState<PhotoTarget>();
   const [preview, setPreview] = useState<{ url: string; name: string; download?: string }>();
-  const selectedProduct = products.find((p) => p.productId === selectedProductId);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [receiveCart, setReceiveCart] = useState<CartItem[]>([]);
   const [success, setSuccess] = useState<{ message: string; detail?: string; key: number }>();
   const closeSuccess = useCallback(() => setSuccess(undefined), []);
   const celebrate = (action: string, detail?: string) => {
@@ -420,30 +419,33 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     });
   }
 
-  /** Withdraws each line in turn; lines already done leave the list, so a retry only sends the rest. */
-  function confirmWithdraw(reference: string) {
+  /** Saves each line in turn; lines already done leave the list, so a retry only sends the rest. */
+  function confirmMovement(kind: MovementKind, reference: string) {
+    const [lines, setLines] = kind === "withdraw" ? [cart, setCart] : [receiveCart, setReceiveCart];
+    const action = kind === "withdraw" ? "withdrawStock" : "receiveStock";
+    const verb = kind === "withdraw" ? "เบิก" : "รับเข้า";
     prepareScanAudio();
     void run(async () => {
-      let queue = withRequestIds(cart, () => crypto.randomUUID());
-      setCart(queue);
+      let queue = withRequestIds(lines, () => crypto.randomUUID());
+      setLines(queue);
       const done: CartItem[] = [];
       try {
         for (const item of queue) {
-          await callWarehouse("withdrawStock", {
+          await callWarehouse(action, {
             productId: item.productId, quantity: item.quantity, reference, requestId: item.requestId,
           });
           done.push(item);
           queue = queue.filter((line) => line !== item);
-          setCart(queue);
+          setLines(queue);
         }
       } catch (cause) {
-        if (done.length) setNotice(`เบิกสำเร็จแล้ว ${done.length} รายการ รายการที่เหลือยังอยู่ในรายการ กรุณาตรวจแล้วกดตกลงอีกครั้ง`);
+        if (done.length) setNotice(`${verb}สำเร็จแล้ว ${done.length} รายการ รายการที่เหลือยังอยู่ในรายการ กรุณาตรวจแล้วกดตกลงอีกครั้ง`);
         throw cause;
       } finally {
         if (done.length) refresh();
       }
-      setNotice(`เบิกของเรียบร้อย ${done.length} รายการ`);
-      celebrate("withdrawStock", done.length === 1
+      setNotice(`${verb}เรียบร้อย ${done.length} รายการ`);
+      celebrate(action, done.length === 1
         ? `${done[0].productName} × ${done[0].quantity} ${done[0].baseUnit}`
         : `${done.length} รายการ`);
     });
@@ -608,23 +610,18 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
             {draftPhoto && <p><Image unoptimized src={`data:image/jpeg;base64,${draftPhoto}`} alt="ตัวอย่างรูปสินค้า" width={120} height={120} /></p>}
           </form>
         ) : (
-          <form onSubmit={event => submit(event, "receiveStock")}>
-            <ProductPicker
-              products={products}
-              selectedId={selectedProductId}
-              onSelect={setSelectedProductId}
-              onLookupBarcode={async (barcode) => (await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item}
-              onScan={() => { prepareScanAudio(); setScanTarget({ kind: "selectProduct" }); }}
-            />
-            <input type="hidden" name="productId" value={selectedProductId} />
-            <div className="form-grid">
-              <label>จำนวนที่รับเข้า{selectedProduct && ` (${selectedProduct.baseUnit})`}<input type="number" name="quantity" min="1" step="1" required inputMode="numeric" /></label>
-              <label>เลขอ้างอิง / ใบส่งของ<input name="reference" maxLength={160} placeholder="ไม่บังคับ" /></label>
-            </div>
-            <div className="toolbar">
-              <button className="button primary" disabled={busy || !selectedProductId}>บันทึกรับเข้า</button>
-            </div>
-          </form>
+          <MovementCart
+            kind="receive"
+            products={products}
+            cart={receiveCart}
+            onCartChange={setReceiveCart}
+            selectedId={selectedProductId}
+            onSelect={setSelectedProductId}
+            onLookupBarcode={async (barcode) => (await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item}
+            onScan={() => { prepareScanAudio(); setScanTarget({ kind: "selectProduct" }); }}
+            busy={busy}
+            onConfirm={(reference) => confirmMovement("receive", reference)}
+          />
         )}
       </>}
       {mode === "withdraw" && <WithdrawCart
@@ -636,7 +633,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         onLookupBarcode={async (barcode) => (await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item}
         onScan={() => { prepareScanAudio(); setScanTarget({ kind: "selectProduct" }); }}
         busy={busy}
-        onConfirm={confirmWithdraw}
+        onConfirm={(reference) => confirmMovement("withdraw", reference)}
       />}
       {mode === "users" && <>
         <form key={editing?.lineUserId ?? "new"} onSubmit={event => submit(event, editing ? "updateUser" : "createUser")}>

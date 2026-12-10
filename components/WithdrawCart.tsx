@@ -5,7 +5,15 @@ import { useState } from "react";
 import { addToCart, cartProblems, removeFromCart, setCartQuantity, type CartItem } from "@/lib/withdraw-cart";
 import { ProductPicker, type PickerProduct } from "./ProductPicker";
 
+export type MovementKind = "withdraw" | "receive";
+
+const TEXT = {
+  withdraw: { qty: "จำนวนที่เบิก", ref: "ผู้เบิก / แผนก / ผู้ป่วย", list: "รายการที่จะเบิก", summary: "สรุปรายการเบิก", confirm: "ยืนยันเบิก" },
+  receive: { qty: "จำนวนที่รับเข้า", ref: "เลขอ้างอิง / ใบส่งของ", list: "รายการที่จะรับเข้า", summary: "สรุปรายการรับเข้า", confirm: "บันทึกรับเข้า" },
+};
+
 type Props = {
+  kind?: MovementKind;
   products: PickerProduct[];
   cart: CartItem[];
   onCartChange(cart: CartItem[]): void;
@@ -18,13 +26,16 @@ type Props = {
   onConfirm(reference: string): void;
 };
 
-/** Build a list of products to withdraw, review it, then confirm once. */
-export function WithdrawCart({ products, cart, onCartChange, selectedId, onSelect, onLookupBarcode, onScan, busy, onConfirm }: Props) {
+/** Build a list of products to withdraw or receive, review and adjust it, then confirm once. */
+export function MovementCart({ kind = "withdraw", products, cart, onCartChange, selectedId, onSelect, onLookupBarcode, onScan, busy, onConfirm }: Props) {
   const [quantity, setQuantity] = useState("1");
   const [reference, setReference] = useState("");
   const [reviewing, setReviewing] = useState(false);
   const selected = products.find((p) => p.productId === selectedId);
-  const problems = cartProblems(cart, products);
+  const t = TEXT[kind];
+  // Receiving has no stock limit; only whole numbers from 1.
+  const problems = kind === "withdraw" ? cartProblems(cart, products)
+    : cart.filter((i) => !Number.isInteger(i.quantity) || i.quantity < 1).map((i) => `${i.productName}: จำนวนต้องเป็นเลขเต็มตั้งแต่ 1`);
   const total = cart.length;
 
   function add() {
@@ -36,10 +47,10 @@ export function WithdrawCart({ products, cart, onCartChange, selectedId, onSelec
 
   return (
     <div className="withdraw-cart">
-      <ProductPicker products={products.filter((p) => p.quantity > 0)} selectedId={selectedId} onSelect={onSelect}
+      <ProductPicker products={kind === "withdraw" ? products.filter((p) => p.quantity > 0) : products} selectedId={selectedId} onSelect={onSelect}
         onLookupBarcode={onLookupBarcode} onScan={onScan} />
       <div className="withdraw-cart-add">
-        <label>จำนวนที่เบิก{selected && ` (${selected.baseUnit})`}
+        <label>{t.qty}{selected && ` (${selected.baseUnit})`}
           <input type="number" min="1" step="1" inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
         </label>
         <button type="button" className="button ghost" disabled={!selected || Number(quantity) < 1} onClick={add}>
@@ -47,7 +58,7 @@ export function WithdrawCart({ products, cart, onCartChange, selectedId, onSelec
         </button>
       </div>
 
-      <h3 className="withdraw-cart-title">รายการที่จะเบิก ({total})</h3>
+      <h3 className="withdraw-cart-title">{t.list} ({total})</h3>
       {total === 0 ? <p className="product-picker-empty">ยังไม่มีรายการ: เลือกสินค้าแล้วกด &quot;เพิ่มในรายการ&quot;</p> : (
         <ul className="withdraw-cart-list">
           {cart.map((item) => (
@@ -71,7 +82,7 @@ export function WithdrawCart({ products, cart, onCartChange, selectedId, onSelec
       )}
       {problems.length > 0 && <div className="inline-error" role="alert">{problems.map((p) => <p key={p}>{p}</p>)}</div>}
 
-      <label className="withdraw-cart-ref">ผู้เบิก / แผนก / ผู้ป่วย
+      <label className="withdraw-cart-ref">{t.ref}
         <input value={reference} maxLength={160} placeholder="ไม่บังคับ" onChange={(e) => setReference(e.target.value)} />
       </label>
       <div className="toolbar">
@@ -79,21 +90,32 @@ export function WithdrawCart({ products, cart, onCartChange, selectedId, onSelec
       </div>
 
       {reviewing && (
-        <div className="photo-viewer" role="dialog" aria-modal="true" aria-label="สรุปรายการเบิก" onClick={() => setReviewing(false)}>
+        <div className="photo-viewer" role="dialog" aria-modal="true" aria-label={t.summary} onClick={() => setReviewing(false)}>
           <div className="withdraw-summary" onClick={(e) => e.stopPropagation()}>
             <button type="button" className="photo-viewer-close" aria-label="ปิด" onClick={() => setReviewing(false)}><X size={18} /></button>
-            <h3><ClipboardCheck size={20} aria-hidden="true" /> สรุปรายการเบิก</h3>
+            <h3><ClipboardCheck size={20} aria-hidden="true" /> {t.summary}</h3>
             <table>
-              <thead><tr><th>สินค้า</th><th className="num">จำนวน</th></tr></thead>
+              <thead><tr><th>สินค้า</th><th className="num">จำนวน</th><th aria-label="ลบ" /></tr></thead>
               <tbody>{cart.map((item) => (
-                <tr key={item.productId}><td>{item.productName}</td><td className="num">{`${item.quantity} ${item.baseUnit}`}</td></tr>
+                <tr key={item.productId}>
+                  <td>{item.productName}</td>
+                  <td className="num">
+                    <input className="summary-qty" type="number" min="1" step="1" aria-label={`จำนวน ${item.productName}`} value={item.quantity}
+                      onChange={(e) => onCartChange(setCartQuantity(cart, item.productId, Number(e.target.value)))} /> {item.baseUnit}
+                  </td>
+                  <td className="num">
+                    <button type="button" className="withdraw-cart-remove" aria-label={`ลบ ${item.productName}`}
+                      onClick={() => onCartChange(removeFromCart(cart, item.productId))}><Trash2 size={15} /></button>
+                  </td>
+                </tr>
               ))}</tbody>
             </table>
-            <p className="withdraw-summary-meta">รวม {total} รายการ{reference.trim() && <> · ผู้เบิก <strong>{reference.trim()}</strong></>}</p>
+            <p className="withdraw-summary-meta">รวม {total} รายการ{reference.trim() && <> · {t.ref} <strong>{reference.trim()}</strong></>}</p>
+            {problems.length > 0 && <div className="inline-error" role="alert">{problems.map((p) => <p key={p}>{p}</p>)}</div>}
             <div className="toolbar">
               <button type="button" className="button ghost" onClick={() => setReviewing(false)}>กลับไปแก้ไข</button>
-              <button type="button" className="button primary" disabled={busy} onClick={() => { setReviewing(false); onConfirm(reference.trim()); }}>
-                ยืนยันเบิก {total} รายการ
+              <button type="button" className="button primary" disabled={busy || !total || problems.length > 0} onClick={() => { setReviewing(false); onConfirm(reference.trim()); }}>
+                {t.confirm} {total} รายการ
               </button>
             </div>
           </div>
@@ -102,3 +124,6 @@ export function WithdrawCart({ products, cart, onCartChange, selectedId, onSelec
     </div>
   );
 }
+
+/** The withdraw page's list. */
+export const WithdrawCart = (props: Omit<Props, "kind">) => <MovementCart {...props} kind="withdraw" />;

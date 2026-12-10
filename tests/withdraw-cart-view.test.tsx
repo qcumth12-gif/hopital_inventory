@@ -34,8 +34,8 @@ describe("WithdrawCart", () => {
     fireEvent.click(screen.getByRole("button", { name: "ตกลง" }));
     const dialog = screen.getByRole("dialog", { name: /สรุปรายการเบิก/ });
     expect(within(dialog).getByText("ถุงมือ")).toBeInTheDocument();
-    expect(within(dialog).getByText("2 กล่อง")).toBeInTheDocument();
-    expect(within(dialog).getByText("1 ชิ้น")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("จำนวน ถุงมือ")).toHaveValue(2);
+    expect(within(dialog).getByLabelText("จำนวน หน้ากาก")).toHaveValue(1);
     expect(within(dialog).getByText("ER")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: /ยืนยันเบิก/ }));
     expect(onConfirm).toHaveBeenCalledWith("ER");
