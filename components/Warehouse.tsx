@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Camera, ScanLine } from "lucide-react";
+import { Boxes, Camera, History, LayoutDashboard, PackageCheck, PackageMinus, PackagePlus, ScanLine, Users, type LucideIcon } from "lucide-react";
 import { BarcodeCamera } from "./BarcodeCamera";
 import { PhotoCamera } from "./PhotoCamera";
 import { PhotoCropper } from "./PhotoCropper";
@@ -77,6 +77,11 @@ const titles = {
   overview: "ภาพรวมคลังเวชภัณฑ์", stock: "ยอดคงเหลือในคลัง", products: "เพิ่มสินค้า", receive: "รับสินค้าเข้าคลัง",
   withdraw: "เบิกของออกจากคลัง", users: "จัดการผู้ใช้", scan: "ค้นหาด้วยบาร์โค้ด",
   transactions: "ประวัติรับเข้า / เบิกออก",
+};
+// Same icons as the sidebar, so a page header matches its menu item.
+const icons: Record<Mode, LucideIcon> = {
+  overview: LayoutDashboard, stock: Boxes, products: PackagePlus, receive: PackageCheck,
+  withdraw: PackageMinus, users: Users, scan: ScanLine, transactions: History,
 };
 const messages: Record<string, string> = {
   UNAUTHORIZED: "กรุณาเข้าสู่ระบบด้วย LINE",
@@ -473,7 +478,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const adminMode = mode === "users" || mode === "transactions";
   const allowed = !!actor && (!adminMode || actor.role === "ADMIN");
   return <>
-    {mode !== "overview" && <PageHeader title={titles[mode]} description="คลังเวชภัณฑ์ MAIN" />}
+    {mode !== "overview" && <PageHeader icon={icons[mode]} title={titles[mode]} description="คลังเวชภัณฑ์ MAIN" />}
     {error && <p className="inline-error" role="alert">{error}</p>}
     {!actor && (error === messages.FORBIDDEN || error === messages.PENDING_APPROVAL) && <div className="panel">
       <Link className="button primary" href="/login">ไปหน้าเข้าสู่ระบบ</Link>

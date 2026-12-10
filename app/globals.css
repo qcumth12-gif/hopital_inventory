@@ -529,3 +529,13 @@ span.stock-photo { color: var(--muted); opacity: .6; cursor: inherit; }
   .photo-viewer-card img { max-height: calc(100dvh - 160px); }
   .page-container { padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important; }
 }
+
+/* Page header icon tile */
+.page-header-main { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.page-header-icon { flex: none; width: 56px; height: 56px; display: grid; place-items: center; border-radius: 16px; color: #fff;
+  background: linear-gradient(135deg, var(--teal) 0%, #3aa6a0 100%); box-shadow: 0 10px 22px color-mix(in srgb, var(--teal) 30%, transparent); }
+@media (max-width: 650px) {
+  .page-header-main { gap: 12px; }
+  .page-header-icon { width: 46px; height: 46px; border-radius: 13px; }
+  .page-header-icon svg { width: 22px; height: 22px; }
+}
