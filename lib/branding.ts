@@ -1,2 +1,2 @@
 export const hospitalName = "โรงพยาบาลมหาวชิราลงกรณธัญบุรี";
-export const careName = "การดูแลผู้ป่วยมะเร็งแบบประคับประคอง (Palliative Care)";
+export const careName = "หออภิบาลคุณภาพชีวิต (Quality of life care unit)";
