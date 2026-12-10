@@ -64,8 +64,27 @@ function doPost(event) {
     const spreadsheetId = properties.getProperty("INVENTORY_SPREADSHEET_ID");
     if (!secret || !spreadsheetId) failWarehouse_("NOT_CONFIGURED");
     if (!validWarehouseSecret_(body.secret, secret)) failWarehouse_("UNAUTHORIZED");
+    // Read-only export used once by scripts/migrate-sheets-to-supabase.mjs.
+    if (body.action === "exportSnapshot" || body.action === "exportFile") {
+      return warehouseJson_({ success: true, ...withWarehouseLock_(() => exportWarehouse_(SpreadsheetApp.openById(spreadsheetId), body)) });
+    }
 
-    const result = withWarehouseLock_(() => {
+    // Reads skip the global lock so they no longer queue behind each other.
+    const run = (locked) => handleWarehouse_(spreadsheetId, body, locked);
+    const result = WAREHOUSE_READ_ACTIONS.includes(body.action) ? run(false) : withWarehouseLock_(() => run(true));
+    return warehouseJson_({ success: true, ...result });
+  } catch (error) {
+    if (!error.warehouseCode) console.error("Inventory operation failed");
+    return warehouseJson_({ success: false, code: error.warehouseCode || (error instanceof SyntaxError ? "INVALID_INPUT" : "INTERNAL_ERROR") });
+  }
+}
+
+const WAREHOUSE_READ_ACTIONS = ["getCurrentUser", "listUsers", "listProducts", "listTransactions", "lookupBarcode", "getProductPhoto"];
+// Only these actions need the full Transactions ledger (balances or idempotency).
+const WAREHOUSE_LEDGER_ACTIONS = ["listProducts", "listTransactions", "createProduct", "updateProduct", "receiveStock",
+  "withdrawStock", "deleteProduct", "allocateBarcode", "registerBarcode", "lookupBarcode", "attachBarcodePng"];
+
+function handleWarehouse_(spreadsheetId, body, locked) {
       const spreadsheet = SpreadsheetApp.openById(spreadsheetId);
       const products = warehouseSheet_(spreadsheet, "Products");
       const transactions = warehouseSheet_(spreadsheet, "Transactions");
@@ -74,6 +93,8 @@ function doPost(event) {
       // The web backend must obtain this ID from a verified LIFF ID token.
       const actor = userRows.find((user) => user.lineUserId === body.actorLineUserId);
       if (!actor) {
+        // Registering a new user writes, so retry under the lock.
+        if (body.action === "getCurrentUser" && !locked) return withWarehouseLock_(() => handleWarehouse_(spreadsheetId, body, true));
         if (body.action === "getCurrentUser") {
           appendWarehouseRow_(users, "Users", {
             lineUserId: body.actorLineUserId,
@@ -89,7 +110,7 @@ function doPost(event) {
       const staffActions = ["listProducts", "getCurrentUser", "lookupBarcode", "getProductPhoto", "withdrawStock"];
       if (!staffActions.includes(body.action) && actor.role !== "ADMIN") failWarehouse_("FORBIDDEN");
       const productRows = warehouseRows_(products, "Products");
-      const ledger = warehouseRows_(transactions, "Transactions");
+      const ledger = WAREHOUSE_LEDGER_ACTIONS.includes(body.action) ? warehouseRows_(transactions, "Transactions") : [];
       const balances = new Map();
       ledger.forEach((row) => balances.set(row.productId, row.balanceAfter));
 
@@ -132,12 +153,19 @@ function doPost(event) {
         default:
           failWarehouse_("UNKNOWN_ACTION");
       }
-    });
-    return warehouseJson_({ success: true, ...result });
-  } catch (error) {
-    if (!error.warehouseCode) console.error("Inventory operation failed");
-    return warehouseJson_({ success: false, code: error.warehouseCode || (error instanceof SyntaxError ? "INVALID_INPUT" : "INTERNAL_ERROR") });
-  }
+}
+
+function exportWarehouse_(spreadsheet, body) {
+  const tables = {};
+  Object.keys(WAREHOUSE_TABLES).forEach((name) => {
+    tables[name] = warehouseRows_(warehouseSheet_(spreadsheet, name), name);
+  });
+  if (body.action === "exportSnapshot") return { tables };
+  // Only files the warehouse tables point at can be read.
+  const known = tables.ProductPhotos.concat(tables.Barcodes).some((row) => row.fileId && row.fileId === body.fileId);
+  if (!known) failWarehouse_("FILE_NOT_FOUND");
+  const blob = DriveApp.getFileById(body.fileId).getBlob();
+  return { data: Utilities.base64Encode(blob.getBytes()), mime: blob.getContentType() };
 }
 
 function warehousePhoto_(spreadsheet, products, body) {
@@ -351,10 +379,15 @@ function warehouseSheet_(spreadsheet, name) {
   const headers = WAREHOUSE_TABLES[name];
   const sheet = spreadsheet.getSheetByName(name);
   if (!sheet) failWarehouse_("INVALID_SHEET_SCHEMA");
+  // Header check is cached for 10 minutes to save a read per sheet per request.
+  const cache = CacheService.getScriptCache();
+  const cacheKey = "schema:" + name;
+  if (cache.get(cacheKey)) return sheet;
   const actual = sheet.getRange(1, 1, 1, headers.length).getValues()[0];
   if (headers.some((header, index) => actual[index] !== header)) {
     failWarehouse_("INVALID_SHEET_SCHEMA");
   }
+  cache.put(cacheKey, "1", 600);
   return sheet;
 }
 

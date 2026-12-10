@@ -1,0 +1,386 @@
+import { randomUUID } from "node:crypto";
+import { createClient, type PostgrestError, type SupabaseClient } from "@supabase/supabase-js";
+
+/**
+ * Server-side warehouse operations on Supabase. This replaces the Apps Script
+ * web app: same actions, same request fields and same response shapes, so the
+ * client in components/Warehouse.tsx is unchanged. The caller must pass a LINE
+ * user ID taken from a verified ID token.
+ */
+
+export class WarehouseError extends Error {
+  constructor(public readonly code: string) {
+    super(code);
+  }
+}
+
+function fail(code: string): never {
+  throw new WarehouseError(code);
+}
+
+const PHOTO_BUCKET = "product-photos";
+const BARCODE_BUCKET = "barcode-labels";
+const MAX_INT = 2_147_483_647;
+const STAFF_ACTIONS = new Set(["listProducts", "getCurrentUser", "lookupBarcode", "getProductPhoto", "withdrawStock"]);
+// Codes the database functions raise on purpose; anything else is an internal error.
+const DATABASE_CODES = new Set([
+  "INVALID_QUANTITY", "REQUEST_CONFLICT", "PRODUCT_NOT_FOUND", "INSUFFICIENT_STOCK", "DUPLICATE_SKU",
+  "USER_ALREADY_EXISTS", "USER_NOT_FOUND", "INVALID_ROLE", "LAST_ADMIN_REQUIRED",
+]);
+
+type Body = Record<string, unknown>;
+type Result = Record<string, unknown>;
+
+interface ProductRow {
+  product_id: string;
+  sku: string;
+  product_name: string;
+  category: string;
+  base_unit: string;
+  min_stock: number;
+  active: boolean;
+  balance: number;
+}
+
+interface UserRow {
+  line_user_id: string;
+  display_name: string;
+  role: "ADMIN" | "STAFF";
+  active: boolean;
+}
+
+interface BarcodeRow {
+  barcode: string;
+  product_id: string;
+  file_path: string | null;
+}
+
+let cachedClient: SupabaseClient | undefined;
+
+export function warehouseConfigured() {
+  return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+}
+
+export function warehouseDatabase(): SupabaseClient {
+  cachedClient ??= createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  return cachedClient;
+}
+
+function check<T>(result: { data: T; error: PostgrestError | null }): T {
+  if (result.error) {
+    if (result.error.code === "P0001" && DATABASE_CODES.has(result.error.message)) fail(result.error.message);
+    throw new Error(`Database request failed (${result.error.code})`);
+  }
+  return result.data;
+}
+
+function isUniqueViolation(error: PostgrestError | null) {
+  return error?.code === "23505";
+}
+
+export function warehouseText(value: unknown, maxLength: number): string {
+  if (typeof value !== "string") fail("INVALID_INPUT");
+  const text = value.trim();
+  // The leading-character rule dates from the spreadsheet (formula injection);
+  // it stays so exported data remains safe to open in a spreadsheet.
+  if (!text || text.length > maxLength || /^[=+@\-]/.test(text)) fail("INVALID_INPUT");
+  return text;
+}
+
+export function warehouseInteger(value: unknown, minimum: number): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum || value > MAX_INT) {
+    fail("INVALID_QUANTITY");
+  }
+  return value;
+}
+
+export function warehouseLineId(value: unknown): string {
+  if (typeof value !== "string" || !/^U[0-9a-f]{32}$/i.test(value)) fail("INVALID_LINE_USER_ID");
+  return "U" + value.slice(1).toLowerCase();
+}
+
+export function safeDisplayName(value: unknown): string {
+  if (typeof value !== "string") return "ผู้ใช้ LINE";
+  const text = value.trim().replace(/^[=+@\-]+/, "").slice(0, 120).trim();
+  return text || "ผู้ใช้ LINE";
+}
+
+function publicUser(row: UserRow) {
+  return { lineUserId: row.line_user_id, displayName: row.display_name, role: row.role, active: row.active };
+}
+
+function publicProduct(row: ProductRow) {
+  return {
+    productId: row.product_id,
+    sku: row.sku,
+    productName: row.product_name,
+    category: row.category,
+    baseUnit: row.base_unit,
+    minStock: row.min_stock,
+    active: row.active,
+    quantity: row.balance,
+  };
+}
+
+const PRODUCT_COLUMNS = "product_id, sku, product_name, category, base_unit, min_stock, active, balance";
+
+/** PostgREST caps a response (1000 rows by default), so long lists are read in pages. */
+async function selectAll<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: PostgrestError | null }>,
+): Promise<T[]> {
+  const size = 1000;
+  const rows: T[] = [];
+  for (let from = 0; ; from += size) {
+    const data = check(await page(from, from + size - 1)) ?? [];
+    rows.push(...data);
+    if (data.length < size) return rows;
+  }
+}
+
+async function activeProduct(db: SupabaseClient, productId: unknown): Promise<ProductRow> {
+  if (typeof productId !== "string" || !productId) fail("PRODUCT_NOT_FOUND");
+  const row = check(await db.from("products").select(PRODUCT_COLUMNS)
+    .eq("product_id", productId).eq("active", true).maybeSingle<ProductRow>());
+  if (!row) fail("PRODUCT_NOT_FOUND");
+  return row;
+}
+
+export async function runWarehouseAction(
+  db: SupabaseClient,
+  body: Body,
+  verifiedLineUserId: string,
+): Promise<Result> {
+  const actorId = warehouseLineId(verifiedLineUserId);
+  const actor = check(await db.from("warehouse_users").select("line_user_id, display_name, role, active")
+    .eq("line_user_id", actorId).maybeSingle<UserRow>());
+  if (!actor) {
+    if (body.action === "getCurrentUser") {
+      // First visit: register as an inactive STAFF account waiting for an admin.
+      check(await db.from("warehouse_users").upsert({
+        line_user_id: actorId,
+        display_name: safeDisplayName(body.displayName),
+        role: "STAFF",
+        active: false,
+      }, { onConflict: "line_user_id", ignoreDuplicates: true }));
+      fail("PENDING_APPROVAL");
+    }
+    fail("FORBIDDEN");
+  }
+  if (!actor.active) fail("PENDING_APPROVAL");
+  if (!STAFF_ACTIONS.has(String(body.action)) && actor.role !== "ADMIN") fail("FORBIDDEN");
+  // Every reply carries the signed-in user, so a page needs one request, not two.
+  return { ...(await performAction(db, body, actor)), actor: publicUser(actor) };
+}
+
+async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Promise<Result> {
+  switch (body.action) {
+    case "getCurrentUser":
+      return { user: publicUser(actor) };
+    case "listUsers": {
+      const rows = await selectAll<UserRow>((from, to) => db.from("warehouse_users")
+        .select("line_user_id, display_name, role, active").order("created_at").order("line_user_id").range(from, to));
+      return { items: rows.map(publicUser) };
+    }
+    case "createUser":
+    case "updateUser":
+    case "deleteUser": {
+      const lineUserId = warehouseLineId(body.lineUserId);
+      const deleting = body.action === "deleteUser";
+      const user = check(await db.rpc("warehouse_change_user", {
+        p_action: body.action,
+        p_line_user_id: lineUserId,
+        p_display_name: deleting ? null : warehouseText(body.displayName, 120),
+        p_role: deleting ? null : body.role,
+      }));
+      return { user };
+    }
+    case "listProducts": {
+      const rows = await selectAll<ProductRow>((from, to) => db.from("products").select(PRODUCT_COLUMNS)
+        .eq("active", true).order("created_at").order("sku").range(from, to));
+      return { items: rows.map(publicProduct) };
+    }
+    case "listTransactions": {
+      const rows = await selectAll<Record<string, unknown>>((from, to) => db.from("inventory_transactions")
+        .select("transaction_id, created_at, type, product_id, product_name, quantity, balance_after, reference")
+        .order("seq", { ascending: false }).range(from, to));
+      return {
+        items: rows.map((row) => ({
+          transactionId: row.transaction_id,
+          timestamp: new Date(row.created_at as string).toISOString(),
+          type: row.type,
+          productId: row.product_id,
+          productName: row.product_name,
+          quantity: row.quantity,
+          balanceAfter: row.balance_after,
+          reference: row.reference,
+        })),
+      };
+    }
+    case "createProduct": {
+      const sku = typeof body.sku === "string" && body.sku.trim() ? warehouseText(body.sku, 80).toUpperCase() : "";
+      const fields = {
+        productName: warehouseText(body.productName, 200),
+        category: warehouseText(body.category, 100),
+        baseUnit: warehouseText(body.baseUnit, 50),
+        minStock: warehouseInteger(body.minStock, 0),
+      };
+      const item = check(await db.rpc("warehouse_create_product", {
+        p_request_id: warehouseText(body.requestId, 100),
+        p_sku: sku,
+        p_product_name: fields.productName,
+        p_category: fields.category,
+        p_base_unit: fields.baseUnit,
+        p_min_stock: fields.minStock,
+        p_fingerprint: JSON.stringify({ sku, ...fields }),
+      }));
+      return { item };
+    }
+    case "updateProduct": {
+      const productId = warehouseText(body.productId, 100);
+      const changes = {
+        sku: warehouseText(body.sku, 80).toUpperCase(),
+        product_name: warehouseText(body.productName, 200),
+        category: warehouseText(body.category, 100),
+        base_unit: warehouseText(body.baseUnit, 50),
+        min_stock: warehouseInteger(body.minStock, 0),
+      };
+      const result = await db.from("products").update(changes)
+        .eq("product_id", productId).eq("active", true).select(PRODUCT_COLUMNS).maybeSingle<ProductRow>();
+      if (isUniqueViolation(result.error)) fail("DUPLICATE_SKU");
+      const row = check(result);
+      if (!row) fail("PRODUCT_NOT_FOUND");
+      return { item: publicProduct(row) };
+    }
+    case "receiveStock":
+    case "withdrawStock": {
+      const type = body.action === "receiveStock" ? "IN" : "OUT";
+      const productId = warehouseText(body.productId, 100);
+      const quantity = warehouseInteger(body.quantity, 1);
+      const reference = body.reference === undefined || body.reference === "" ? "" : warehouseText(body.reference, 160);
+      // Same fingerprint layout as the Apps Script ledger, so migrated request IDs still match.
+      const fingerprint = JSON.stringify(type === "IN" ? { productId, quantity, reference } : { type, productId, quantity, reference });
+      const transaction = check(await db.rpc("warehouse_record_movement", {
+        p_request_id: warehouseText(body.requestId, 100),
+        p_product_id: productId,
+        p_type: type,
+        p_quantity: quantity,
+        p_reference: reference,
+        p_fingerprint: fingerprint,
+        p_actor: actor.line_user_id,
+      }));
+      return { transaction };
+    }
+    case "deleteProduct": {
+      if (typeof body.productId !== "string" || !body.productId) fail("PRODUCT_NOT_FOUND");
+      // The balance check and the update are one statement, so a receipt cannot slip in between.
+      const updated = check(await db.from("products").update({ active: false })
+        .eq("product_id", body.productId).eq("balance", 0).select("product_id"));
+      if (!updated?.length) {
+        const exists = check(await db.from("products").select("product_id").eq("product_id", body.productId).maybeSingle());
+        fail(exists ? "PRODUCT_HAS_STOCK" : "PRODUCT_NOT_FOUND");
+      }
+      return {};
+    }
+    case "lookupBarcode":
+    case "allocateBarcode":
+    case "registerBarcode":
+    case "attachBarcodePng":
+      return barcodeAction(db, body);
+    case "setProductPhoto":
+    case "getProductPhoto":
+      return photoAction(db, body);
+    default:
+      fail("UNKNOWN_ACTION");
+  }
+}
+
+async function barcodeAction(db: SupabaseClient, body: Body): Promise<Result> {
+  if (body.action === "lookupBarcode") {
+    if (typeof body.barcode !== "string" || !body.barcode) fail("BARCODE_NOT_FOUND");
+    const match = check(await db.from("barcodes").select("product_id").eq("barcode", body.barcode).maybeSingle<{ product_id: string }>());
+    if (!match) fail("BARCODE_NOT_FOUND");
+    const product = check(await db.from("products").select(PRODUCT_COLUMNS)
+      .eq("product_id", match.product_id).eq("active", true).maybeSingle<ProductRow>());
+    if (!product) fail("BARCODE_NOT_FOUND");
+    return { item: publicProduct(product) };
+  }
+
+  const product = await activeProduct(db, body.productId);
+  const findRecord = async () => check(await db.from("barcodes").select("barcode, product_id, file_path")
+    .eq("product_id", product.product_id).maybeSingle<BarcodeRow>());
+  let record = await findRecord();
+
+  if (body.action === "registerBarcode") {
+    const barcode = warehouseText(body.barcode, 100);
+    if (!(record && record.barcode === barcode)) {
+      if (record) fail("BARCODE_ALREADY_ASSIGNED");
+      const inserted = await db.from("barcodes").insert({ barcode, product_id: product.product_id, file_path: null })
+        .select("barcode, product_id, file_path").single<BarcodeRow>();
+      if (isUniqueViolation(inserted.error)) fail("BARCODE_ALREADY_ASSIGNED");
+      record = check(inserted);
+    }
+  }
+  if (body.action === "allocateBarcode" && !record) {
+    const barcode = "MTH-" + randomUUID().replace(/-/g, "").toUpperCase();
+    // If another request allocated one at the same moment, keep theirs.
+    check(await db.from("barcodes").upsert({ barcode, product_id: product.product_id, file_path: null },
+      { onConflict: "product_id", ignoreDuplicates: true }));
+    record = await findRecord();
+  }
+  if (!record) fail("BARCODE_NOT_FOUND");
+
+  if (body.action === "attachBarcodePng" && !record.file_path) {
+    if (body.barcode !== record.barcode || typeof body.pngBase64 !== "string" ||
+        !/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(body.pngBase64) || body.pngBase64.length > 350000) {
+      fail("INVALID_PNG");
+    }
+    // Keyed by product: manufacturer barcodes may hold characters storage paths reject.
+    const path = `${product.product_id}.png`;
+    const upload = await db.storage.from(BARCODE_BUCKET).upload(path, Buffer.from(body.pngBase64, "base64"), {
+      contentType: "image/png",
+      upsert: false,
+    });
+    // An object already there is the same label from an earlier, interrupted attempt.
+    if (upload.error && !/exists|duplicate/i.test(upload.error.message)) throw new Error("Storage upload failed");
+    check(await db.from("barcodes").update({ file_path: path }).eq("product_id", product.product_id).is("file_path", null));
+    record = { ...record, file_path: path };
+  }
+  return {
+    productId: record.product_id,
+    barcode: record.barcode,
+    fileId: record.file_path ?? "",
+    productName: product.product_name,
+    sku: product.sku,
+  };
+}
+
+async function photoAction(db: SupabaseClient, body: Body): Promise<Result> {
+  const product = await activeProduct(db, body.productId);
+  const previous = check(await db.from("product_photos").select("file_path")
+    .eq("product_id", product.product_id).maybeSingle<{ file_path: string }>());
+
+  if (body.action === "getProductPhoto") {
+    if (!previous) fail("PHOTO_NOT_FOUND");
+    const download = await db.storage.from(PHOTO_BUCKET).download(previous.file_path);
+    if (download.error || !download.data) fail("PHOTO_NOT_FOUND");
+    const bytes = Buffer.from(await download.data.arrayBuffer());
+    return { data: bytes.toString("base64"), mime: download.data.type || "image/jpeg" };
+  }
+
+  if (typeof body.jpeg !== "string" || body.jpeg.length > 700000 ||
+      !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(body.jpeg)) fail("INVALID_IMAGE");
+  const path = `${product.product_id}/${randomUUID()}.jpg`;
+  const upload = await db.storage.from(PHOTO_BUCKET).upload(path, Buffer.from(body.jpeg, "base64"), {
+    contentType: "image/jpeg",
+    upsert: false,
+  });
+  if (upload.error) throw new Error("Storage upload failed");
+  check(await db.from("product_photos").upsert({ product_id: product.product_id, file_path: path }, { onConflict: "product_id" }));
+  if (previous && previous.file_path !== path) {
+    // Best effort: an orphaned old photo only costs storage.
+    await db.storage.from(PHOTO_BUCKET).remove([previous.file_path]);
+  }
+  return {};
+}

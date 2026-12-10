@@ -7,7 +7,7 @@ import { Camera } from "lucide-react";
 import { BarcodeCamera } from "./BarcodeCamera";
 import { PhotoCamera } from "./PhotoCamera";
 import { PageHeader } from "./PageHeader";
-import { getLiff, waitForLine } from "./layout/LineProfile";
+import { saveProfile } from "./layout/LineProfile";
 
 type Product = {
   productId: string; sku: string; productName: string; category: string;
@@ -68,14 +68,16 @@ const messages: Record<string, string> = {
 };
 
 async function callWarehouse<T>(action: string, fields: Record<string, unknown> = {}): Promise<T> {
-  await waitForLine();
-  const token = getLiff()?.getIDToken();
-  if (!token) throw new Error(process.env.NEXT_PUBLIC_LIFF_ID ? "UNAUTHORIZED" : "NOT_CONFIGURED");
+  // The session cookie from /login goes with the request; no LIFF on this page.
   const response = await fetch("/api/warehouse", {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...fields, action }),
   });
+  if (response.status === 401) {
+    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    return new Promise<T>(() => {});
+  }
   const result = await response.json();
   if (!response.ok || !result.success) throw new Error(result.code);
   return result;
@@ -129,7 +131,6 @@ export function Warehouse({ mode }: { mode: Mode }) {
   const [users, setUsers] = useState<User[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [actor, setActor] = useState<User>();
-  const [ownId, setOwnId] = useState("");
   const [selected, setSelected] = useState<Product>();
   const [editing, setEditing] = useState<User>();
   const [editingProduct, setEditingProduct] = useState<Product>();
@@ -162,19 +163,24 @@ export function Warehouse({ mode }: { mode: Mode }) {
     }
   }
   const reload = useCallback(async () => {
-    const displayName = getLiff()?.getDecodedIDToken?.()?.name;
-    const { user } = await callWarehouse<{ user: User }>("getCurrentUser", displayName ? { displayName } : {});
-    setActor(user);
-    window.dispatchEvent(new CustomEvent("warehouse-user-loaded", {
-      detail: { displayName: user.displayName, role: user.role },
-    }));
-    if (mode === "users" && user.role === "ADMIN") {
-      setUsers((await callWarehouse<{ items: User[] }>("listUsers")).items);
-    } else if (mode === "transactions" && user.role === "ADMIN") {
-      setMovements((await callWarehouse<{ items: Movement[] }>("listTransactions")).items);
-    } else if (mode === "stock" || mode === "withdraw" || ((mode === "products" || mode === "receive") && user.role === "ADMIN")) {
-      setProducts((await callWarehouse<{ items: Product[] }>("listProducts")).items);
+    // One request per page: every reply also carries the signed-in user (actor).
+    const action = mode === "users" ? "listUsers" : mode === "transactions" ? "listTransactions"
+      : mode === "stock" || mode === "withdraw" || mode === "products" || mode === "receive" ? "listProducts"
+      : "getCurrentUser";
+    let result: { actor: User; items?: unknown[] };
+    try {
+      result = await callWarehouse(action);
+    } catch (cause) {
+      // Staff opening an admin page: load just the user so the page can say why.
+      if (action === "getCurrentUser" || !(cause instanceof Error) || cause.message !== "FORBIDDEN") throw cause;
+      result = await callWarehouse("getCurrentUser");
     }
+    const user = result.actor;
+    setActor(user);
+    saveProfile({ displayName: user.displayName, role: user.role });
+    if (action === "listUsers") setUsers(result.items as User[]);
+    else if (action === "listTransactions") setMovements(result.items as Movement[]);
+    else if (action === "listProducts") setProducts(result.items as Product[]);
   }, [mode]);
 
   const report = (cause: unknown) => {
@@ -187,9 +193,7 @@ export function Warehouse({ mode }: { mode: Mode }) {
       setError("");
       void reload().catch(report);
     }
-    window.addEventListener("warehouse-line-ready", load);
     queueMicrotask(load);
-    return () => window.removeEventListener("warehouse-line-ready", load);
   }, [reload]);
 
   async function run(operation: () => Promise<void>) {
@@ -288,22 +292,10 @@ export function Warehouse({ mode }: { mode: Mode }) {
   return <>
     <PageHeader title={titles[mode]} description="คลังเวชภัณฑ์ MAIN" />
     {error && <p className="inline-error" role="alert">{error}</p>}
-    {!actor && error === messages.UNAUTHORIZED && <div className="panel">
-      <button className="button primary" disabled={busy} onClick={() => getLiff()?.login()}>
-        เข้าสู่ระบบด้วย LINE
-      </button>
-    </div>}
     {!actor && (error === messages.FORBIDDEN || error === messages.PENDING_APPROVAL) && <div className="panel">
-      <div className="toolbar">
-        <button className="button primary" disabled={busy} onClick={() => void run(reload)}>ตรวจสอบสถานะอีกครั้ง</button>
-        <button className="button ghost" disabled={busy} onClick={() => void run(async () => {
-          const previousError = error;
-          setOwnId((await callWarehouse<{ lineUserId: string }>("identify")).lineUserId);
-          setError(previousError);
-        })}>ดู LINE User ID ของฉัน</button>
-      </div>
-      {ownId && <p><code>{ownId}</code></p>}
+      <Link className="button primary" href="/login">ไปหน้าเข้าสู่ระบบ</Link>
     </div>}
+    {!actor && !error && <p className="loading-line" role="status"><span className="login-spinner" aria-hidden="true" /> กำลังโหลด…</p>}
     {notice && <p role="status">{notice}</p>}
     {actor && adminMode && !allowed && <p role="alert">หน้านี้สำหรับผู้ดูแลระบบ</p>}
     {allowed && <div className="panel">

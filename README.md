@@ -1,14 +1,28 @@
 # ระบบคลังเวชภัณฑ์ MTH
 
-ระบบคลัง MAIN ใช้ LINE LIFF ตรวจตัวตน, Google Sheets เก็บรายการคลัง และ Google Drive เก็บรูปสินค้าและป้ายบาร์โค้ดแบบส่วนตัว
+ระบบคลัง MAIN ใช้ LINE LIFF ตรวจตัวตน และ Supabase เก็บข้อมูล (Postgres) กับรูปสินค้าและป้ายบาร์โค้ด (Storage แบบ private)
 
-## ตั้งค่า Google Sheets และ Drive
+เบราว์เซอร์ไม่ได้คุยกับ Supabase โดยตรง ทุกคำขอผ่าน `/api/warehouse` ซึ่งตรวจ LINE ID token ก่อน แล้วจึงใช้ service role key ฝั่งเซิร์ฟเวอร์อ่านเขียนข้อมูล ตารางทุกตารางเปิด RLS โดยไม่มี policy คีย์ anon จึงอ่านอะไรไม่ได้
 
-1. เปิดชีตคลัง แล้วไปที่ Extensions → Apps Script วางโค้ดจาก `apps-script/Code.gs` และรัน `setupInventory` เพื่อสร้างแท็บ `Users`, `Products`, `Transactions`, `Barcodes` และ `ProductPhotos` ฟังก์ชันจะตรวจหัวตารางเดิมก่อนใช้งาน
-2. ตั้ง Script Property `INVENTORY_DRIVE_PARENT_FOLDER_ID` เป็น ID ของโฟลเดอร์หลักใน Drive แล้วรัน `setupInventoryDriveFolders` ด้วยบัญชีที่มีสิทธิ์แก้ไขโฟลเดอร์ สคริปต์จะตั้ง ID ของโฟลเดอร์รูปสินค้าและป้ายบาร์โค้ด
-3. เพิ่ม Script Properties ได้แก่ `INVENTORY_API_SECRET` (คีย์สุ่มยาว), `INVENTORY_PHOTO_FOLDER_ID` และ `INVENTORY_BARCODE_FOLDER_ID`
-4. Deploy Apps Script เป็น Web app ให้ทำงานในนามผู้ Deploy และให้เซิร์ฟเวอร์ Next.js เรียก URL `/exec` ได้ การอ่านและเขียนข้อมูลต้องผ่านคีย์ฝั่งเซิร์ฟเวอร์และบทบาทในแท็บ Users
-5. ตั้งค่าโปรเจกต์ด้วย `.env.local` ตามด้านล่าง เปิดเว็บผ่าน LIFF แล้วใช้ปุ่ม **ดู LINE User ID ของฉัน** จากบัญชีผู้ดูแลคนแรก เพิ่มค่านั้นเป็น Script Property `INVENTORY_FIRST_ADMIN_LINE_ID` จากนั้นรัน `setupFirstInventoryAdmin` หนึ่งครั้งและเปิดเว็บใหม่
+## ตั้งค่า Supabase
+
+1. สร้างโปรเจกต์ใน Supabase แล้วผูกกับโฟลเดอร์นี้และสร้างตาราง ฟังก์ชัน และ bucket จาก `supabase/migrations/`
+
+   ```sh
+   supabase login
+   supabase link --project-ref <project-ref>
+   supabase db push
+   ```
+
+   หรือคัดลอกไฟล์ใน `supabase/migrations/` ไปรันใน SQL Editor ก็ได้
+2. คัดลอก Project URL และ `service_role` key จาก Project Settings → API มาใส่ `.env.local` (ห้ามใช้ชื่อขึ้นต้นด้วย `NEXT_PUBLIC_` และห้ามส่งคีย์นี้ไปฝั่งเบราว์เซอร์)
+3. ผู้ดูแลคนแรก: เปิดเว็บผ่าน LIFF หนึ่งครั้ง ระบบจะสร้างบัญชีรออนุมัติ จากนั้นรันใน SQL Editor
+
+   ```sql
+   update warehouse_users set role = 'ADMIN', active = true where line_user_id = 'U...';
+   ```
+
+   ใช้ปุ่ม **ดู LINE User ID ของฉัน** เพื่อดูค่า `U...` (ไม่ต้องทำขั้นนี้ถ้าย้ายข้อมูลผู้ใช้มาจาก Google Sheets)
 
 ## ตั้งค่า Next.js และ LIFF
 
@@ -17,11 +31,31 @@
 ```dotenv
 NEXT_PUBLIC_LIFF_ID=
 LINE_CHANNEL_ID=
-APPS_SCRIPT_ENDPOINT=
-APPS_SCRIPT_SIGNING_SECRET=
+SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
+SESSION_SECRET=
 ```
 
-`LINE_CHANNEL_ID` คือ ID ของช่อง LINE Login ที่สร้าง LIFF ส่วน `APPS_SCRIPT_SIGNING_SECRET` ต้องตรงกับ `INVENTORY_API_SECRET` และอยู่ฝั่งเซิร์ฟเวอร์เท่านั้น
+`SESSION_SECRET` คือรหัสลับยาวอย่างน้อย 32 ตัวอักษร ใช้เซ็น cookie หลังเข้าสู่ระบบ สร้างได้ด้วย `openssl rand -base64 48` (เปลี่ยนค่านี้เมื่อไรทุกคนต้องเข้าสู่ระบบใหม่)
+
+การเข้าสู่ระบบ: หน้า `/login` ใช้ LIFF ตรวจตัวตนกับ LINE ครั้งเดียว แล้วเซิร์ฟเวอร์ออก cookie อายุ 8 ชั่วโมง คำขอหลังจากนั้นไม่ต้องติดต่อ LINE อีก แต่ยังตรวจสิทธิ์และสถานะผู้ใช้จากฐานข้อมูลทุกครั้ง ตั้ง Endpoint URL ของ LIFF ให้ครอบคลุม `/login` ด้วย
+
+`LINE_CHANNEL_ID` คือ ID ของช่อง LINE Login ที่สร้าง LIFF
+
+## ย้ายข้อมูลเดิมจาก Google Sheets และ Drive
+
+ทำครั้งเดียวตอนย้ายระบบ ควรหยุดการใช้งานระหว่างย้ายเพื่อไม่ให้มีรายการใหม่เข้าชีตหลัง export
+
+1. วางโค้ด `apps-script/Code.gs` ฉบับล่าสุดใน Apps Script แล้ว Deploy เวอร์ชันใหม่ของ Web app เดิม (เพิ่ม action `exportSnapshot` และ `exportFile` แบบอ่านอย่างเดียว ใช้ `INVENTORY_API_SECRET` เดิม)
+2. ใส่ `APPS_SCRIPT_ENDPOINT` และ `APPS_SCRIPT_SIGNING_SECRET` ใน `.env.local` คู่กับค่า Supabase
+3. ตรวจข้อมูลก่อน แล้วจึงย้ายจริง สคริปต์จะไม่เขียนถ้าตารางใน Supabase มีข้อมูลอยู่แล้ว
+
+   ```sh
+   node --env-file=.env.local scripts/migrate-sheets-to-supabase.mjs --dry-run
+   node --env-file=.env.local scripts/migrate-sheets-to-supabase.mjs
+   ```
+
+ยอดคงเหลือของสินค้าคำนวณจาก `balanceAfter` ของรายการล่าสุดในแท็บ Transactions เหมือนระบบเดิม หลังย้ายเสร็จและตรวจแล้ว ลบ `APPS_SCRIPT_*` ออกจาก `.env.local` และเก็บชีตไว้เป็นสำเนาอ่านอย่างเดียวได้
 
 ```sh
 npm install

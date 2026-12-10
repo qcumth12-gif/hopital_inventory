@@ -132,3 +132,19 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .scanner-reticle { position: absolute; inset: 22% 10%; border: 2px solid rgba(84, 219, 201, 0.85); border-radius: 10px; box-shadow: 0 0 0 999px rgba(11, 37, 56, 0.35); pointer-events: none; }
 .scanner-reticle::after { content: ""; position: absolute; left: 8%; right: 8%; top: 50%; height: 2px; background: #54dbc9; box-shadow: 0 0 10px #54dbc9; }
 .scanner-hint { margin: 10px 0 0; font-size: 12px; color: var(--muted); text-align: center; }
+
+/* Login page: covers the app shell. */
+.login-screen { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: linear-gradient(160deg, var(--teal-soft), var(--canvas) 55%); }
+.login-card { width: min(100%, 380px); background: var(--white); border: 1px solid var(--line); border-top: 5px solid var(--mth-accent); border-radius: 18px; padding: 32px 26px; text-align: center; box-shadow: 0 18px 40px rgba(16,53,69,.08); }
+.login-logo { margin: 0 auto 14px; object-fit: contain; }
+.login-card h1 { margin: 0; font-size: 20px; color: var(--navy); }
+.login-sub { margin: 4px 0 22px; color: var(--muted); font-size: 13px; }
+.login-status { display: flex; gap: 10px; align-items: center; justify-content: center; color: var(--navy); font-size: 14px; line-height: 1.6; }
+.login-status-alert { color: var(--ink); }
+.login-id code { display: inline-block; padding: 8px 10px; background: var(--canvas); border-radius: 8px; font-size: 12px; word-break: break-all; user-select: all; }
+.login-button { width: 100%; justify-content: center; margin-top: 14px; background: #06c755; border-color: #06c755; }
+.login-spinner { width: 18px; height: 18px; border-radius: 99px; border: 2.5px solid var(--teal-soft); border-top-color: var(--teal); animation: login-spin .8s linear infinite; flex-shrink: 0; }
+@keyframes login-spin { to { transform: rotate(360deg); } }
+.loading-line { display: flex; gap: 10px; align-items: center; color: var(--muted); }
+.logout-button { margin-left: 6px; border: 1px solid var(--line); background: var(--white); color: var(--muted); border-radius: 8px; padding: 6px 10px; font-size: 11px; cursor: pointer; }
+.logout-button:hover { color: var(--coral); border-color: var(--coral); }

@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyLineIdToken } from "@/lib/line-auth";
+import { readSession, SESSION_COOKIE, sessionConfigured } from "@/lib/session";
+import { runWarehouseAction, warehouseConfigured, warehouseDatabase, WarehouseError } from "@/lib/warehouse-service";
 
 const actions = new Set([
   "getCurrentUser", "listProducts", "listTransactions", "createProduct", "updateProduct", "deleteProduct",
   "receiveStock", "withdrawStock", "listUsers", "createUser", "updateUser", "deleteUser",
   "lookupBarcode", "allocateBarcode", "attachBarcodePng", "registerBarcode",
-  "setProductPhoto", "getProductPhoto", "identify",
+  "setProductPhoto", "getProductPhoto",
 ]);
 
 function reply(code: string, status: number) {
@@ -14,9 +15,10 @@ function reply(code: string, status: number) {
 
 export async function POST(request: NextRequest) {
   if (request.headers.get("sec-fetch-site") === "cross-site") return reply("FORBIDDEN", 403);
-  const endpoint = process.env.APPS_SCRIPT_ENDPOINT;
-  const secret = process.env.APPS_SCRIPT_SIGNING_SECRET;
-  if (!endpoint || !secret || !process.env.LINE_CHANNEL_ID) return reply("NOT_CONFIGURED", 503);
+  if (!warehouseConfigured() || !sessionConfigured()) return reply("NOT_CONFIGURED", 503);
+  // LINE is checked once at /api/session; here only our signed cookie is checked.
+  const actorLineUserId = readSession(request.cookies.get(SESSION_COOKIE)?.value);
+  if (!actorLineUserId) return reply("UNAUTHORIZED", 401);
   const raw = await request.text();
   if (raw.length > 1_500_000) return reply("FILE_TOO_LARGE", 413);
   let body;
@@ -25,33 +27,22 @@ export async function POST(request: NextRequest) {
   } catch {
     return reply("INVALID_INPUT", 400);
   }
-  if (!body || !actions.has(body.action)) return reply("INVALID_INPUT", 400);
-
-  const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/)?.[1];
-  if (!token || token.length > 4096) return reply("UNAUTHORIZED", 401);
+  if (!body || typeof body !== "object" || Array.isArray(body) || !actions.has(body.action)) {
+    return reply("INVALID_INPUT", 400);
+  }
 
   try {
-    const actorLineUserId = await verifyLineIdToken(token);
-    if (!actorLineUserId) return reply("UNAUTHORIZED", 401);
-    if (body.action === "identify") {
-      return NextResponse.json({ success: true, lineUserId: actorLineUserId }, {
+    const result = await runWarehouseAction(warehouseDatabase(), body, actorLineUserId);
+    return NextResponse.json({ success: true, ...result }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    if (error instanceof WarehouseError) {
+      const status = error.code === "FORBIDDEN" || error.code === "PENDING_APPROVAL" ? 403 : 400;
+      return NextResponse.json({ success: false, code: error.code }, {
+        status,
         headers: { "Cache-Control": "no-store" },
       });
     }
-    const response = await fetch(endpoint, {
-      method: "POST",
-      body: JSON.stringify({ ...body, actorLineUserId, secret }),
-      headers: { "Content-Type": "application/json" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(25000),
-    });
-    if (!response.ok) return reply("SERVICE_UNAVAILABLE", 502);
-    const result = await response.json();
-    return NextResponse.json(result, {
-      status: result.success ? 200 : result.code === "FORBIDDEN" || result.code === "PENDING_APPROVAL" ? 403 : 400,
-      headers: { "Cache-Control": "no-store" },
-    });
-  } catch {
+    console.error("Warehouse request failed:", error instanceof Error ? error.message : "unknown error");
     return reply("SERVICE_UNAVAILABLE", 502);
   }
 }
