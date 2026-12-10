@@ -13,10 +13,11 @@ import { stockState, type StockState } from "@/lib/stock-status";
 import { loginUrl } from "@/lib/login-guard";
 import { barcodePlan, labelTitle } from "@/lib/barcode-label";
 import { StockTable } from "./StockTable";
+import { PhotoViewer } from "./PhotoViewer";
 
 type Product = {
   productId: string; sku: string; productName: string; category: string;
-  baseUnit: string; quantity: number; minStock: number;
+  baseUnit: string; quantity: number; minStock: number; photoUrl?: string;
 };
 type User = { lineUserId: string; displayName: string; role: "ADMIN" | "STAFF"; active: boolean };
 type Movement = {
@@ -116,7 +117,7 @@ async function resizePhoto(file: File) {
   }
   const bitmap = await createImageBitmap(file);
   try {
-    const scale = Math.min(1, 720 / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, 1080 / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -125,7 +126,12 @@ async function resizePhoto(file: File) {
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
+    // Stay under the server's size cap: drop quality before giving up resolution.
+    for (const quality of [0.85, 0.75, 0.6]) {
+      const data = canvas.toDataURL("image/jpeg", quality).split(",")[1];
+      if (data.length <= 680000) return data;
+    }
+    return canvas.toDataURL("image/jpeg", 0.45).split(",")[1];
   } finally {
     bitmap.close();
   }
@@ -152,6 +158,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [draftPhoto, setDraftPhoto] = useState("");
   const [photoTarget, setPhotoTarget] = useState<PhotoTarget>();
   const [preview, setPreview] = useState<{ url: string; name: string; download?: string }>();
+  const closePreview = useCallback(() => setPreview(undefined), []);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -321,6 +328,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   }
 
   async function showPhoto(product: Product) {
+    if (product.photoUrl) return setPreview({ url: product.photoUrl, name: product.productName });
     const photo = await callWarehouse<{ mime: string; data: string }>("getProductPhoto", { productId: product.productId });
     setPreview({ url: `data:${photo.mime};base64,${photo.data}`, name: product.productName });
   }
@@ -617,12 +625,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
           </>}
         </details>)}
       {mode === "products" && !products.length && <p>ยังไม่มีสินค้าในคลัง</p>}
-      {preview && <figure className="warehouse-preview">
-        <Image unoptimized src={preview.url} alt={preview.name} width={480} height={360} />
-        <figcaption>{preview.name}</figcaption>
-        {preview.download && <a className="button primary" href={preview.url} download={preview.download}>ดาวน์โหลด PNG</a>}
-        <button className="button ghost" onClick={() => setPreview(undefined)}>ปิดรูป</button>
-      </figure>}
+      {preview && <PhotoViewer {...preview} onClose={closePreview} />}
     </div>}
     {scanTarget && <BarcodeCamera onDetected={handleCameraDetected} onClose={() => {
       if (scanTarget.kind === "stockSearch") scanTarget.resolve(undefined);

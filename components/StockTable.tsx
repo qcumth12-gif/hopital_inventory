@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { Camera, CircleAlert, CircleCheck, ImageIcon, PackageX, Plus, ScanLine, Search } from "lucide-react";
+import { CircleAlert, CircleCheck, ImageIcon, PackageX, Plus, ScanLine, Search } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { STOCK_LABEL, stockState, type StockState } from "@/lib/stock-status";
 
 export type StockProduct = {
   productId: string; sku: string; productName: string; category: string;
   baseUnit: string; quantity: number; minStock: number;
+  /** Short-lived link to the product photo, when it has one. */
+  photoUrl?: string;
 };
 
 type Props = {
@@ -125,9 +127,16 @@ export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithC
                 return (
                   <tr key={p.productId} data-testid="stock-row">
                     <td data-label="รูป">
-                      <button type="button" className="stock-photo" onClick={() => onShowPhoto(p)} aria-label={`ดูรูป ${p.productName}`}>
-                        <Camera size={17} aria-hidden="true" />
-                      </button>
+                      {p.photoUrl ? (
+                        <button type="button" className="stock-photo has-photo" onClick={() => onShowPhoto(p)} aria-label={`ดูรูป ${p.productName}`}>
+                          {/* eslint-disable-next-line @next/next/no-img-element -- signed storage URL */}
+                          <img src={p.photoUrl} alt={p.productName} loading="lazy" decoding="async" />
+                        </button>
+                      ) : (
+                        <button type="button" className="stock-photo" disabled aria-label={`ไม่มีรูป ${p.productName}`}>
+                          <ImageIcon size={16} aria-hidden="true" />
+                        </button>
+                      )}
                     </td>
                     <td data-label="รหัส" className="stock-sku">{p.sku}</td>
                     <td data-label="ชื่อ" className="stock-name">{p.productName}<small>{p.category}</small></td>

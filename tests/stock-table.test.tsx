@@ -71,4 +71,16 @@ describe("StockTable", () => {
     render(<StockTable products={[]} onShowPhoto={noop} onLookupBarcode={vi.fn()} canAddProduct />);
     expect(screen.getByRole("link", { name: /เพิ่มสินค้า/ })).toHaveAttribute("href", "/admin/products");
   });
+
+  it("shows the product photo as a small thumbnail that opens the viewer", () => {
+    const onShowPhoto = vi.fn();
+    const withPhoto = { ...items[0], photoUrl: "https://example.test/p.jpg" };
+    render(<StockTable products={[withPhoto, items[1]]} onShowPhoto={onShowPhoto} onLookupBarcode={vi.fn()} />);
+    const thumb = screen.getByRole("img", { name: "หน้ากากอนามัย" });
+    expect(thumb).toHaveAttribute("src", "https://example.test/p.jpg");
+    expect(thumb).toHaveAttribute("loading", "lazy");
+    fireEvent.click(screen.getByRole("button", { name: "ดูรูป หน้ากากอนามัย" }));
+    expect(onShowPhoto).toHaveBeenCalledWith(withPhoto);
+    expect(screen.getByRole("button", { name: "ไม่มีรูป ถุงมือ ไซส์ M" })).toBeDisabled();
+  });
 });

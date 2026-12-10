@@ -29,7 +29,7 @@ export function PhotoCamera({ title = "ถ่ายรูปสินค้า",
           video: {
             facingMode: { ideal: "environment" },
             width: { ideal: 1280 },
-            height: { ideal: 720 },
+            height: { ideal: 1080 },
           },
         });
         if (!active) {
@@ -67,7 +67,7 @@ export function PhotoCamera({ title = "ถ่ายรูปสินค้า",
   function capture() {
     const video = videoRef.current;
     if (!video || !video.videoWidth || !video.videoHeight) return;
-    const scale = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight));
+    const scale = Math.min(1, 1080 / Math.max(video.videoWidth, video.videoHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
     canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
@@ -76,7 +76,7 @@ export function PhotoCamera({ title = "ถ่ายรูปสินค้า",
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const jpeg = canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
+    const jpeg = canvas.toDataURL("image/jpeg", 0.82).split(",")[1];
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     onCapture(jpeg);

@@ -201,7 +201,8 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
     case "listProducts": {
       const rows = await selectAll<ProductRow>((from, to) => db.from("products").select(PRODUCT_COLUMNS)
         .eq("active", true).order("created_at").order("sku").range(from, to));
-      return { items: rows.map(publicProduct) };
+      const photos = await photoUrls(db);
+      return { items: rows.map((row) => ({ ...publicProduct(row), photoUrl: photos.get(row.product_id) })) };
     }
     case "getDashboard": {
       // Products, 90 days of daily IN/OUT (the page picks 7/30/90), month totals with last month's
@@ -388,6 +389,23 @@ async function barcodeAction(db: SupabaseClient, body: Body): Promise<Result> {
     productName: product.product_name,
     sku: product.sku,
   };
+}
+
+/** Product id → a signed link to its photo, valid for an hour, in one storage call. */
+async function photoUrls(db: SupabaseClient): Promise<Map<string, string>> {
+  const rows = await selectAll<{ product_id: string; file_path: string }>((from, to) =>
+    db.from("product_photos").select("product_id, file_path").order("product_id").range(from, to));
+  const urls = new Map<string, string>();
+  if (!rows.length) return urls;
+  const signed = await db.storage.from(PHOTO_BUCKET).createSignedUrls(rows.map((row) => row.file_path), 3600);
+  // A missing link only means the table shows the no-photo icon.
+  if (signed.error || !signed.data) return urls;
+  const byPath = new Map(signed.data.filter((s) => s.signedUrl && !s.error).map((s) => [s.path, s.signedUrl]));
+  for (const row of rows) {
+    const url = byPath.get(row.file_path);
+    if (url) urls.set(row.product_id, url);
+  }
+  return urls;
 }
 
 async function photoAction(db: SupabaseClient, body: Body): Promise<Result> {
