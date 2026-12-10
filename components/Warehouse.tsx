@@ -8,7 +8,7 @@ import { BarcodeCamera } from "./BarcodeCamera";
 import { PhotoCamera } from "./PhotoCamera";
 import { PageHeader } from "./PageHeader";
 import { saveProfile } from "./layout/LineProfile";
-import { Dashboard, type DailyMovement } from "./Dashboard";
+import { Dashboard, type DailyMovement, type RecentMovement } from "./Dashboard";
 import { stockState, type StockState } from "@/lib/stock-status";
 import { StockTable } from "./StockTable";
 
@@ -135,7 +135,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [products, setProducts] = useState<Product[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
-  const [daily, setDaily] = useState<DailyMovement[]>([]);
+  const [overview, setOverview] = useState<{ daily: DailyMovement[]; monthIn: number; monthOut: number; recent: RecentMovement[] }>();
   const [actor, setActor] = useState<User>();
   const [selected, setSelected] = useState<Product>();
   const [editing, setEditing] = useState<User>();
@@ -174,7 +174,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       : mode === "overview" ? "getDashboard"
       : mode === "stock" || mode === "withdraw" || mode === "products" || mode === "receive" ? "listProducts"
       : "getCurrentUser";
-    let result: { actor: User; items?: unknown[]; daily?: DailyMovement[] };
+    let result: { actor: User; items?: unknown[]; daily?: DailyMovement[]; monthIn?: number; monthOut?: number; recent?: RecentMovement[] };
     try {
       result = await callWarehouse(action);
     } catch (cause) {
@@ -193,7 +193,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     if (action === "listUsers") setUsers(result.items as User[]);
     else if (action === "listTransactions") setMovements(result.items as Movement[]);
     else if (action === "listProducts") setProducts(result.items as Product[]);
-    else if (action === "getDashboard") { setProducts(result.items as Product[]); setDaily(result.daily ?? []); }
+    else if (action === "getDashboard") { setProducts(result.items as Product[]); setOverview({ daily: result.daily ?? [], monthIn: result.monthIn ?? 0, monthOut: result.monthOut ?? 0, recent: result.recent ?? [] }); }
   }, [mode]);
 
   const report = (cause: unknown) => {
@@ -313,7 +313,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     {!actor && !error && <p className="loading-line" role="status"><span className="login-spinner" aria-hidden="true" /> กำลังโหลด…</p>}
     {notice && <p role="status">{notice}</p>}
     {actor && adminMode && !allowed && <p role="alert">หน้านี้สำหรับผู้ดูแลระบบ</p>}
-    {allowed && mode === "overview" && <Dashboard products={products} daily={daily} />}
+    {allowed && mode === "overview" && overview && <Dashboard products={products} {...overview} isAdmin={actor.role === "ADMIN"} />}
     {allowed && mode !== "overview" && <div className="panel">
       {mode === "stock" && <StockTable
         products={productsLoaded ? products : undefined}

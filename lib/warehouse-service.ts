@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { summarizeMovements } from "./movement-summary";
+import { bangkokDay } from "./thai-date";
 import { createClient, type PostgrestError, type SupabaseClient } from "@supabase/supabase-js";
 
 /**
@@ -202,26 +204,28 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
       return { items: rows.map(publicProduct) };
     }
     case "getDashboard": {
-      // Products plus daily receive/withdraw totals for the last 14 days (Bangkok dates).
-      const days = 14;
-      const dayKey = (date: Date) => date.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
-      const today = new Date();
-      const daily = Array.from({ length: days }, (_, index) => ({
-        date: dayKey(new Date(today.getTime() - (days - 1 - index) * 86_400_000)), in: 0, out: 0,
-      }));
-      const since = new Date(`${daily[0].date}T00:00:00+07:00`).toISOString();
-      const [products, movements] = await Promise.all([
+      // Products, 30 days of daily IN/OUT, this month's totals and the 8 newest movements, in one reply.
+      const now = new Date();
+      const days = 30;
+      const firstDay = bangkokDay(new Date(now.getTime() - (days - 1) * 86_400_000));
+      const monthStart = `${bangkokDay(now).slice(0, 7)}-01`;
+      const since = new Date(`${firstDay < monthStart ? firstDay : monthStart}T00:00:00+07:00`).toISOString();
+      const [products, movements, recent] = await Promise.all([
         selectAll<ProductRow>((from, to) => db.from("products").select(PRODUCT_COLUMNS)
           .eq("active", true).order("created_at").order("sku").range(from, to)),
         selectAll<{ created_at: string; type: string; quantity: number }>((from, to) => db.from("inventory_transactions")
           .select("created_at, type, quantity").gte("created_at", since).order("seq").range(from, to)),
+        db.from("inventory_transactions").select("transaction_id, created_at, type, product_name, quantity")
+          .order("seq", { ascending: false }).limit(8),
       ]);
-      const byDate = new Map(daily.map((day) => [day.date, day]));
-      for (const row of movements) {
-        const day = byDate.get(dayKey(new Date(row.created_at)));
-        if (day) day[row.type === "OUT" ? "out" : "in"] += row.quantity;
-      }
-      return { items: products.map(publicProduct), daily };
+      return {
+        items: products.map(publicProduct),
+        ...summarizeMovements(movements, now, days),
+        recent: (check(recent) ?? []).map((row) => ({
+          transactionId: row.transaction_id, timestamp: new Date(row.created_at).toISOString(),
+          type: row.type, productName: row.product_name, quantity: row.quantity,
+        })),
+      };
     }
     case "listTransactions": {
       const rows = await selectAll<Record<string, unknown>>((from, to) => db.from("inventory_transactions")
