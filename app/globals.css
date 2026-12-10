@@ -430,3 +430,12 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .withdraw-cart-list li { grid-template-columns: 1fr auto; }
   .withdraw-cart-qty { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* Product list row: photo icon, name, balance */
+.product-summary { display: flex; align-items: center; gap: 12px; list-style: none; }
+.product-summary::-webkit-details-marker { display: none; }
+.product-summary .stock-photo { flex: none; }
+span.stock-photo { color: var(--muted); opacity: .6; cursor: inherit; }
+.product-summary-name { flex: 1; min-width: 0; }
+.product-summary-qty { color: var(--muted); font-weight: 500; white-space: nowrap; }
+.warehouse-product[open] .product-summary { margin-bottom: 4px; }

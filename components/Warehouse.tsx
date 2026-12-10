@@ -17,6 +17,7 @@ import { PhotoViewer } from "./PhotoViewer";
 import { ProductPicker } from "./ProductPicker";
 import { SuccessCheck, successMessage } from "./SuccessCheck";
 import { WithdrawCart } from "./WithdrawCart";
+import { ProductSummary } from "./ProductSummary";
 import { withRequestIds, type CartItem } from "@/lib/withdraw-cart";
 
 type Product = {
@@ -412,9 +413,11 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         onScanWithCamera={() => new Promise((resolve) => { prepareScanAudio(); setScanTarget({ kind: "stockSearch", resolve }); })}
       />}
       {mode === "products" && <form key={editingProduct?.productId ?? "new"} onSubmit={event => submit(event, editingProduct ? "updateProduct" : "createProduct")}>
-        {editingProduct && <input type="hidden" name="productId" value={editingProduct.productId} />}
+        {editingProduct && <>
+          <input type="hidden" name="productId" value={editingProduct.productId} />
+          <input type="hidden" name="sku" value={editingProduct.sku} />
+        </>}
         <div className="form-grid">
-          <label>SKU<input name="sku" required={!!editingProduct} maxLength={80} placeholder="เว้นว่างเพื่อสร้างอัตโนมัติ" defaultValue={editingProduct?.sku} /></label>
           <label>ชื่อสิ่งของ<input name="productName" required maxLength={200} defaultValue={editingProduct?.productName} /></label>
           <label>หมวดหมู่<input name="category" required maxLength={100} defaultValue={editingProduct?.category} /></label>
           <label>หน่วยนับ<input name="baseUnit" required maxLength={50} defaultValue={editingProduct?.baseUnit} /></label>
@@ -617,7 +620,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       </form>}
       {(mode === "products" || mode === "scan") &&
         (mode === "scan" ? selected ? [selected] : [] : products).map(product => <details key={product.productId} className="warehouse-product" open={mode === "scan"}>
-          <summary>{product.productName} · {product.sku} · {product.quantity} {product.baseUnit}</summary>
+          <ProductSummary product={product} onShowPhoto={() => void run(() => showPhoto(product))} />
           <p>{product.category} · ขั้นต่ำ {product.minStock} {product.baseUnit}</p>
           <button className="button ghost" disabled={busy} onClick={() => void run(() => showPhoto(product))}>ดูรูปสิ่งของ</button>
           {mode === "scan" && product.quantity > 0 && <form className="form-grid" onSubmit={event => submit(event, "withdrawStock")}>
