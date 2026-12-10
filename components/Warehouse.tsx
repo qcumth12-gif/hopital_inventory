@@ -621,63 +621,87 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       {(mode === "products" || mode === "scan") &&
         (mode === "scan" ? selected ? [selected] : [] : products).map(product => <details key={product.productId} className="warehouse-product" open={mode === "scan"}>
           <ProductSummary product={product} onShowPhoto={() => void run(() => showPhoto(product))} />
-          <p>{product.category} · ขั้นต่ำ {product.minStock} {product.baseUnit}</p>
-          <button className="button ghost" disabled={busy} onClick={() => void run(() => showPhoto(product))}>ดูรูปสิ่งของ</button>
-          {mode === "scan" && product.quantity > 0 && <form className="form-grid" onSubmit={event => submit(event, "withdrawStock")}>
-            <input type="hidden" name="productId" value={product.productId} />
-            <label>จำนวนที่เบิก<input type="number" name="quantity" min="1" max={product.quantity} step="1" defaultValue="1" required /></label>
-            <label>ผู้เบิก / แผนก / ผู้ป่วย<input name="reference" maxLength={160} placeholder="ไม่บังคับ" /></label>
-            <button className="button primary" disabled={busy}>เบิกของชิ้นนี้</button>
-          </form>}
-          {mode === "products" && <>
-            <button className="button ghost" type="button" disabled={busy} onClick={() => setEditingProduct(product)}>แก้ไขชื่อ / ข้อมูลสินค้า</button>
+          <div className="product-card-body">
+          <section className="product-card-section">
+            <h4>ข้อมูลสินค้า</h4>
+            <dl className="product-card-facts">
+              <div><dt>หมวดหมู่</dt><dd>{product.category}</dd></div>
+              <div><dt>คงเหลือ</dt><dd>{product.quantity} {product.baseUnit}</dd></div>
+              <div><dt>ขั้นต่ำ</dt><dd>{product.minStock} {product.baseUnit}</dd></div>
+              <div><dt>รหัส</dt><dd>{product.sku}</dd></div>
+            </dl>
+            {mode === "products" && <div className="toolbar">
+              <button className="button ghost" type="button" disabled={busy} onClick={() => setEditingProduct(product)}>แก้ไขชื่อ / ข้อมูลสินค้า</button>
+            </div>}
+          </section>
+          {mode === "scan" && product.quantity > 0 && <section className="product-card-section">
+            <h4>เบิกของ</h4>
+            <form className="form-grid" onSubmit={event => submit(event, "withdrawStock")}>
+              <input type="hidden" name="productId" value={product.productId} />
+              <label>จำนวนที่เบิก<input type="number" name="quantity" min="1" max={product.quantity} step="1" defaultValue="1" required /></label>
+              <label>ผู้เบิก / แผนก / ผู้ป่วย<input name="reference" maxLength={160} placeholder="ไม่บังคับ" /></label>
+              <button className="button primary" disabled={busy}>เบิกของชิ้นนี้</button>
+            </form>
+          </section>}
+          <section className="product-card-section">
+            <h4>รูปสินค้า</h4>
             <div className="toolbar">
-              <button className="button ghost" type="button" disabled={busy} onClick={() => setPhotoTarget({ kind: "product", product })}>
-                <Camera size={18} /> ถ่ายรูปสินค้า
-              </button>
-              <label className="button ghost">เลือกรูปจากเครื่อง<input className="sr-only" aria-label={`รูป ${product.productName}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                if (file) void run(async () => {
-                  await callWarehouse("setProductPhoto", { productId: product.productId, jpeg: await resizePhoto(file) });
-                  setNotice("บันทึกรูปแล้ว"); await showPhoto(product);
-                });
-              }} /></label>
+              <button className="button ghost" type="button" disabled={busy} onClick={() => void run(() => showPhoto(product))}>ดูรูป</button>
+              {mode === "products" && <>
+                <button className="button ghost" type="button" disabled={busy} onClick={() => setPhotoTarget({ kind: "product", product })}>
+                  <Camera size={18} /> ถ่ายรูปใหม่
+                </button>
+                <label className="button ghost">เลือกรูปจากเครื่อง<input className="sr-only" aria-label={`รูป ${product.productName}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void run(async () => {
+                    await callWarehouse("setProductPhoto", { productId: product.productId, jpeg: await resizePhoto(file) });
+                    setNotice("บันทึกรูปแล้ว"); await reload();
+                  });
+                }} /></label>
+              </>}
             </div>
-            <form className="form-grid" onSubmit={event => {
-              event.preventDefault();
-              const barcode = (registerBarcodes[product.productId] ?? "").trim();
-              if (!barcode) return;
-              void run(async () => {
-                await callWarehouse("registerBarcode", { productId: product.productId, barcode });
-                setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: "" }));
-                setNotice("ผูกบาร์โค้ดแล้ว");
-              });
-            }}>
-              <label>บาร์โค้ดที่มีอยู่<input name="barcode" value={registerBarcodes[product.productId] ?? ""} onChange={e => setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: e.target.value }))} required maxLength={100} /></label>
-              <div className="toolbar">
-                <button className="button ghost" disabled={busy}>ผูกรหัสเดิม</button>
+          </section>
+          {mode === "products" && <>
+            <section className="product-card-section">
+              <h4>บาร์โค้ด</h4>
+              <form className="product-card-row" onSubmit={event => {
+                event.preventDefault();
+                const barcode = (registerBarcodes[product.productId] ?? "").trim();
+                if (!barcode) return;
+                void run(async () => {
+                  await callWarehouse("registerBarcode", { productId: product.productId, barcode });
+                  setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: "" }));
+                  setNotice("ผูกบาร์โค้ดแล้ว");
+                });
+              }}>
+                <label>บาร์โค้ดบนกล่อง<input name="barcode" value={registerBarcodes[product.productId] ?? ""} placeholder="สแกนหรือพิมพ์เลขบาร์โค้ด" onChange={e => setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: e.target.value }))} required maxLength={100} /></label>
                 <button type="button" className="button ghost" disabled={busy} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "registerProductBarcode", productId: product.productId }); }}>
-                  <Camera size={18} /> สแกนด้วยกล้อง
+                  <ScanLine size={18} /> สแกน
+                </button>
+                <button className="button ghost" disabled={busy}>ผูกรหัส</button>
+              </form>
+              <div className="product-card-row">
+                <label>ชื่อบนป้าย<input value={labelNames[product.productId] ?? ""} maxLength={120} placeholder={product.productName}
+                  onChange={e => setLabelNames((prev) => ({ ...prev, [product.productId]: e.target.value }))} /></label>
+                <button className="button ghost" type="button" disabled={busy} onClick={() => void run(() => saveLabel(product, labelNames[product.productId] ?? ""))}>
+                  สร้างป้าย PNG
                 </button>
               </div>
-            </form>
-            <div className="form-grid">
-              <label>ชื่อบนป้าย<input value={labelNames[product.productId] ?? ""} maxLength={120} placeholder={product.productName}
-                onChange={e => setLabelNames((prev) => ({ ...prev, [product.productId]: e.target.value }))} /></label>
-            </div>
-            <button className="button ghost" disabled={busy} onClick={() => void run(() => saveLabel(product, labelNames[product.productId] ?? ""))}>
-              สร้างป้ายบาร์โค้ด PNG
-            </button>
-            <button className="button ghost" disabled={busy || product.quantity !== 0} onClick={() => {
-              prepareScanAudio();
-              if (window.confirm(`ปิดใช้งานสินค้า ${product.productName}?`)) void run(async () => {
-                await callWarehouse("deleteProduct", { productId: product.productId });
-                celebrate("deleteProduct", product.productName);
-                await reload();
-              });
-            }}>ปิดใช้งานสินค้า</button>
+            </section>
+            <footer className="product-card-danger">
+              <span>{product.quantity !== 0 ? `ปิดใช้งานได้เมื่อคงเหลือเป็น 0 (ตอนนี้ ${product.quantity} ${product.baseUnit})` : "สินค้านี้ไม่มีคงเหลือ ปิดใช้งานได้"}</span>
+              <button className="button danger" type="button" disabled={busy || product.quantity !== 0} onClick={() => {
+                prepareScanAudio();
+                if (window.confirm(`ปิดใช้งานสินค้า ${product.productName}?`)) void run(async () => {
+                  await callWarehouse("deleteProduct", { productId: product.productId });
+                  celebrate("deleteProduct", product.productName);
+                  await reload();
+                });
+              }}>ปิดใช้งานสินค้า</button>
+            </footer>
           </>}
+          </div>
         </details>)}
       {mode === "products" && !products.length && <p>ยังไม่มีสินค้าในคลัง</p>}
       {preview && <PhotoViewer {...preview} onClose={closePreview} />}
