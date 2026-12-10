@@ -1,6 +1,7 @@
 "use client";
 
-import { Camera, CircleAlert, CircleCheck, ImageIcon, PackageX, ScanLine, Search } from "lucide-react";
+import Link from "next/link";
+import { Camera, CircleAlert, CircleCheck, ImageIcon, PackageX, Plus, ScanLine, Search } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { STOCK_LABEL, stockState, type StockState } from "@/lib/stock-status";
 
@@ -17,6 +18,8 @@ type Props = {
   /** Opens the camera; resolves with the scanned code, or undefined if closed. */
   onScanWithCamera?: () => Promise<string | undefined>;
   initialStatus?: StockState;
+  /** Admins get a shortcut to the add-product form. */
+  isAdmin?: boolean;
 };
 
 const number = new Intl.NumberFormat("th-TH");
@@ -24,7 +27,7 @@ const STATE_ICON = { ok: CircleCheck, near: CircleAlert, low: PackageX };
 
 const normalize = (text: string) => text.trim().toLowerCase();
 
-export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithCamera, initialStatus }: Props) {
+export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithCamera, initialStatus, isAdmin }: Props) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState<StockState | "">(initialStatus ?? "");
@@ -79,6 +82,11 @@ export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithC
           <button type="button" className="button ghost" onClick={() => void scan()}>
             <ScanLine size={17} aria-hidden="true" /> สแกน
           </button>
+        )}
+        {isAdmin && (
+          <Link href="/admin/products" className="button">
+            <Plus size={17} aria-hidden="true" /> เพิ่มสินค้า
+          </Link>
         )}
         <select aria-label="หมวดหมู่" value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="">ทุกหมวดหมู่</option>

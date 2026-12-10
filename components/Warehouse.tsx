@@ -321,6 +321,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       {mode === "stock" && <StockTable
         products={productsLoaded ? products : undefined}
         initialStatus={initialStatus}
+        isAdmin={actor?.role === "ADMIN"}
         onShowPhoto={(product) => void run(() => showPhoto(product as Product))}
         onLookupBarcode={async (barcode) => (await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item}
         onScanWithCamera={() => new Promise((resolve) => setScanTarget({ kind: "stockSearch", resolve }))}

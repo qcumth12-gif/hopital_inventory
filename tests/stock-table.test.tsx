@@ -63,4 +63,12 @@ describe("StockTable", () => {
     render(<StockTable products={items} onShowPhoto={noop} onLookupBarcode={vi.fn()} />);
     expect(rows().map((r) => within(r).getByTestId("stock-badge").textContent)).toEqual(["ต่ำกว่าขั้นต่ำ", "ใกล้หมด", "ปกติ"]);
   });
+
+  it("shows an add-product link only to admins", () => {
+    const { unmount } = render(<StockTable products={[]} onShowPhoto={noop} onLookupBarcode={vi.fn()} />);
+    expect(screen.queryByRole("link", { name: /เพิ่มสินค้า/ })).toBeNull();
+    unmount();
+    render(<StockTable products={[]} onShowPhoto={noop} onLookupBarcode={vi.fn()} isAdmin />);
+    expect(screen.getByRole("link", { name: /เพิ่มสินค้า/ })).toHaveAttribute("href", "/admin/products");
+  });
 });
