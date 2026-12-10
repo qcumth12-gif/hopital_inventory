@@ -9,7 +9,8 @@ import { PhotoCamera } from "./PhotoCamera";
 import { PageHeader } from "./PageHeader";
 import { saveProfile } from "./layout/LineProfile";
 import { Dashboard, type DailyMovement } from "./Dashboard";
-import { stockState } from "@/lib/stock-status";
+import { stockState, type StockState } from "@/lib/stock-status";
+import { StockTable } from "./StockTable";
 
 type Product = {
   productId: string; sku: string; productName: string; category: string;
@@ -20,12 +21,13 @@ type Movement = {
   transactionId: string; timestamp: string; type?: string;
   productName: string; quantity: number; balanceAfter?: number; reference?: string;
 };
-type Mode = "stock" | "products" | "receive" | "withdraw" | "users" | "scan" | "transactions";
+type Mode = "overview" | "stock" | "products" | "receive" | "withdraw" | "users" | "scan" | "transactions";
 type ScanTarget =
   | { kind: "lookup" }
   | { kind: "selectProduct" }
   | { kind: "newProductBarcode" }
-  | { kind: "registerProductBarcode"; productId: string };
+  | { kind: "registerProductBarcode"; productId: string }
+  | { kind: "stockSearch"; resolve(code: string | undefined): void };
 type PhotoTarget =
   | { kind: "draft" }
   | { kind: "product"; product: Product };
@@ -50,7 +52,7 @@ function playScanTone(audio: AudioContext | null) {
   tone.stop(start + 0.11);
 }
 const titles = {
-  stock: "ยอดคงเหลือในคลัง", products: "จัดการสินค้า", receive: "รับสินค้าเข้าคลัง",
+  overview: "ภาพรวมคลังเวชภัณฑ์", stock: "ยอดคงเหลือในคลัง", products: "จัดการสินค้า", receive: "รับสินค้าเข้าคลัง",
   withdraw: "เบิกของออกจากคลัง", users: "จัดการผู้ใช้", scan: "ค้นหาด้วยบาร์โค้ด",
   transactions: "ประวัติรับเข้า / เบิกออก",
 };
@@ -127,7 +129,8 @@ async function resizePhoto(file: File) {
   }
 }
 
-export function Warehouse({ mode }: { mode: Mode }) {
+export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?: StockState }) {
+  const [productsLoaded, setProductsLoaded] = useState(false);
   const scanAudio = useRef<AudioContext | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [users, setUsers] = useState<User[]>([]);
@@ -168,8 +171,8 @@ export function Warehouse({ mode }: { mode: Mode }) {
   const reload = useCallback(async () => {
     // One request per page: every reply also carries the signed-in user (actor).
     const action = mode === "users" ? "listUsers" : mode === "transactions" ? "listTransactions"
-      : mode === "stock" ? "getDashboard"
-      : mode === "withdraw" || mode === "products" || mode === "receive" ? "listProducts"
+      : mode === "overview" ? "getDashboard"
+      : mode === "stock" || mode === "withdraw" || mode === "products" || mode === "receive" ? "listProducts"
       : "getCurrentUser";
     let result: { actor: User; items?: unknown[]; daily?: DailyMovement[] };
     try {
@@ -183,6 +186,7 @@ export function Warehouse({ mode }: { mode: Mode }) {
     setActor(user);
     saveProfile({ displayName: user.displayName, role: user.role });
     if (result.items && (action === "listProducts" || action === "getDashboard")) {
+      setProductsLoaded(true);
       const low = (result.items as Product[]).filter((p) => stockState(p) === "low").length;
       window.dispatchEvent(new CustomEvent("warehouse-alerts", { detail: { low } }));
     }
@@ -272,7 +276,9 @@ export function Warehouse({ mode }: { mode: Mode }) {
     const target = scanTarget;
     setScanTarget(undefined);
     if (!target) return;
-    if (target.kind === "lookup") {
+    if (target.kind === "stockSearch") {
+      target.resolve(code);
+    } else if (target.kind === "lookup") {
       setScanInput(code);
       void lookupBarcodeByCode(code);
     } else if (target.kind === "selectProduct") {
@@ -296,7 +302,7 @@ export function Warehouse({ mode }: { mode: Mode }) {
     setPreview({ url: `data:${photo.mime};base64,${photo.data}`, name: product.productName });
   }
 
-  const adminMode = mode !== "stock" && mode !== "scan" && mode !== "withdraw";
+  const adminMode = mode !== "overview" && mode !== "stock" && mode !== "scan" && mode !== "withdraw";
   const allowed = !!actor && (!adminMode || actor.role === "ADMIN");
   return <>
     <PageHeader title={titles[mode]} description="คลังเวชภัณฑ์ MAIN" />
@@ -307,17 +313,15 @@ export function Warehouse({ mode }: { mode: Mode }) {
     {!actor && !error && <p className="loading-line" role="status"><span className="login-spinner" aria-hidden="true" /> กำลังโหลด…</p>}
     {notice && <p role="status">{notice}</p>}
     {actor && adminMode && !allowed && <p role="alert">หน้านี้สำหรับผู้ดูแลระบบ</p>}
-    {allowed && mode === "stock" && <Dashboard products={products} daily={daily} />}
-    {allowed && <div className="panel">
-      {mode === "stock" && <nav className="toolbar" aria-label="จัดการคลัง">
-        <Link className="button primary" href="/checkout">เบิกของ</Link>
-        {actor.role === "ADMIN" && <>
-          <Link className="button ghost" href="/admin/products">จัดการสินค้า</Link>
-          <Link className="button ghost" href="/admin/receive">รับเข้าคลัง</Link>
-          <Link className="button ghost" href="/admin/users">ผู้ใช้</Link>
-          <Link className="button ghost" href="/admin/transactions">ประวัติ</Link>
-        </>}
-      </nav>}
+    {allowed && mode === "overview" && <Dashboard products={products} daily={daily} />}
+    {allowed && mode !== "overview" && <div className="panel">
+      {mode === "stock" && <StockTable
+        products={productsLoaded ? products : undefined}
+        initialStatus={initialStatus}
+        onShowPhoto={(product) => void run(() => showPhoto(product as Product))}
+        onLookupBarcode={async (barcode) => (await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item}
+        onScanWithCamera={() => new Promise((resolve) => setScanTarget({ kind: "stockSearch", resolve }))}
+      />}
       {mode === "products" && <form key={editingProduct?.productId ?? "new"} onSubmit={event => submit(event, editingProduct ? "updateProduct" : "createProduct")}>
         {editingProduct && <input type="hidden" name="productId" value={editingProduct.productId} />}
         <div className="form-grid">
@@ -516,7 +520,7 @@ export function Warehouse({ mode }: { mode: Mode }) {
           </button>
         </div>
       </form>}
-      {(mode === "stock" || mode === "products" || mode === "scan") &&
+      {(mode === "products" || mode === "scan") &&
         (mode === "scan" ? selected ? [selected] : [] : products).map(product => <details key={product.productId} className="warehouse-product" open={mode === "scan"}>
           <summary>{product.productName} · {product.sku} · {product.quantity} {product.baseUnit}</summary>
           <p>{product.category} · ขั้นต่ำ {product.minStock} {product.baseUnit}</p>
@@ -574,7 +578,7 @@ export function Warehouse({ mode }: { mode: Mode }) {
             }}>ปิดใช้งานสินค้า</button>
           </>}
         </details>)}
-      {(mode === "stock" || mode === "products") && !products.length && <p>ยังไม่มีสินค้าในคลัง</p>}
+      {mode === "products" && !products.length && <p>ยังไม่มีสินค้าในคลัง</p>}
       {preview && <figure className="warehouse-preview">
         <Image unoptimized src={preview.url} alt={preview.name} width={480} height={360} />
         <figcaption>{preview.name}</figcaption>
@@ -582,7 +586,10 @@ export function Warehouse({ mode }: { mode: Mode }) {
         <button className="button ghost" onClick={() => setPreview(undefined)}>ปิดรูป</button>
       </figure>}
     </div>}
-    {scanTarget && <BarcodeCamera onDetected={handleCameraDetected} onClose={() => setScanTarget(undefined)} />}
+    {scanTarget && <BarcodeCamera onDetected={handleCameraDetected} onClose={() => {
+      if (scanTarget.kind === "stockSearch") scanTarget.resolve(undefined);
+      setScanTarget(undefined);
+    }} />}
     {photoTarget && <PhotoCamera onCapture={handlePhotoCaptured} onClose={() => setPhotoTarget(undefined)} />}
   </>;
 }

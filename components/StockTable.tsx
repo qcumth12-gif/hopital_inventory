@@ -1,0 +1,144 @@
+"use client";
+
+import { Camera, CircleAlert, CircleCheck, ImageIcon, PackageX, ScanLine, Search } from "lucide-react";
+import { useMemo, useState, type FormEvent } from "react";
+import { STOCK_LABEL, stockState, type StockState } from "@/lib/stock-status";
+
+export type StockProduct = {
+  productId: string; sku: string; productName: string; category: string;
+  baseUnit: string; quantity: number; minStock: number;
+};
+
+type Props = {
+  /** undefined while loading */
+  products: StockProduct[] | undefined;
+  onShowPhoto(product: StockProduct): void;
+  onLookupBarcode(code: string): Promise<StockProduct | undefined>;
+  /** Opens the camera; resolves with the scanned code, or undefined if closed. */
+  onScanWithCamera?: () => Promise<string | undefined>;
+  initialStatus?: StockState;
+};
+
+const number = new Intl.NumberFormat("th-TH");
+const STATE_ICON = { ok: CircleCheck, near: CircleAlert, low: PackageX };
+
+const normalize = (text: string) => text.trim().toLowerCase();
+
+export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithCamera, initialStatus }: Props) {
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("");
+  const [status, setStatus] = useState<StockState | "">(initialStatus ?? "");
+  const [barcodeHit, setBarcodeHit] = useState<{ query: string; product: StockProduct }>();
+  const [lookupMessage, setLookupMessage] = useState("");
+
+  const categories = useMemo(
+    () => [...new Set((products ?? []).map((p) => p.category))].sort((a, b) => a.localeCompare(b, "th")),
+    [products],
+  );
+
+  const visible = useMemo(() => {
+    const q = normalize(query);
+    if (barcodeHit && barcodeHit.query === q) return [barcodeHit.product];
+    return (products ?? []).filter((p) =>
+      (!q || normalize(p.productName).includes(q) || normalize(p.sku).includes(q)) &&
+      (!category || p.category === category) &&
+      (!status || stockState(p) === status));
+  }, [products, query, category, status, barcodeHit]);
+
+  async function lookup(code: string) {
+    const clean = code.trim();
+    if (!clean) return;
+    setLookupMessage("");
+    const product = await onLookupBarcode(clean).catch(() => undefined);
+    if (product) setBarcodeHit({ query: normalize(clean), product });
+    else setLookupMessage("ไม่พบสินค้าจากรหัสนี้");
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    // A USB scanner types the code and presses Enter; only look it up if nothing matched by name or SKU.
+    if (!visible.length || (barcodeHit && barcodeHit.query !== normalize(query))) void lookup(query);
+  }
+
+  async function scan() {
+    const code = await onScanWithCamera?.();
+    if (!code) return;
+    setQuery(code);
+    await lookup(code);
+  }
+
+  return (
+    <section className="stock-page">
+      <form className="stock-filters" role="search" onSubmit={submit}>
+        <label className="stock-search">
+          <Search size={17} aria-hidden="true" />
+          <input type="search" value={query} placeholder="ค้นหาชื่อ, รหัส MTH-xxxx หรือสแกนบาร์โค้ด"
+            aria-label="ค้นหาสินค้า" onChange={(e) => { setQuery(e.target.value); setLookupMessage(""); }} />
+        </label>
+        {onScanWithCamera && (
+          <button type="button" className="button ghost" onClick={() => void scan()}>
+            <ScanLine size={17} aria-hidden="true" /> สแกน
+          </button>
+        )}
+        <select aria-label="หมวดหมู่" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="">ทุกหมวดหมู่</option>
+          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <select aria-label="สถานะ" value={status} onChange={(e) => setStatus(e.target.value as StockState | "")}>
+          <option value="">ทุกสถานะ</option>
+          <option value="low">{STOCK_LABEL.low}</option>
+          <option value="near">{STOCK_LABEL.near}</option>
+          <option value="ok">{STOCK_LABEL.ok}</option>
+        </select>
+      </form>
+      {lookupMessage && <p className="stock-note" role="status">{lookupMessage}</p>}
+
+      {products && !products.length ? (
+        <div className="stock-empty">
+          <ImageIcon size={34} aria-hidden="true" />
+          <strong>ยังไม่มีสินค้าในคลัง</strong>
+          <span>เพิ่มสินค้าได้ที่เมนู จัดการสินค้า</span>
+        </div>
+      ) : (
+        <div className="stock-table-wrap">
+          <table className="stock-table">
+            <thead>
+              <tr><th>รูป</th><th>รหัส</th><th>ชื่อ</th><th className="num">คงเหลือ</th><th>หน่วย</th><th className="num">ขั้นต่ำ</th><th>สถานะ</th></tr>
+            </thead>
+            <tbody>
+              {!products && Array.from({ length: 6 }, (_, i) => (
+                <tr key={i} data-testid="stock-skeleton" className="stock-skeleton" aria-hidden="true">
+                  {Array.from({ length: 7 }, (_, j) => <td key={j}><span /></td>)}
+                </tr>
+              ))}
+              {visible.map((p) => {
+                const state = stockState(p);
+                const Icon = STATE_ICON[state];
+                return (
+                  <tr key={p.productId} data-testid="stock-row">
+                    <td data-label="รูป">
+                      <button type="button" className="stock-photo" onClick={() => onShowPhoto(p)} aria-label={`ดูรูป ${p.productName}`}>
+                        <Camera size={17} aria-hidden="true" />
+                      </button>
+                    </td>
+                    <td data-label="รหัส" className="stock-sku">{p.sku}</td>
+                    <td data-label="ชื่อ" className="stock-name">{p.productName}<small>{p.category}</small></td>
+                    <td data-label="คงเหลือ" className="num stock-qty">{number.format(p.quantity)}</td>
+                    <td data-label="หน่วย">{p.baseUnit}</td>
+                    <td data-label="ขั้นต่ำ" className="num">{number.format(p.minStock)}</td>
+                    <td data-label="สถานะ">
+                      <span className={`stock-badge ${state}`} data-testid="stock-badge">
+                        <Icon size={13} aria-hidden="true" />{STOCK_LABEL[state]}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {products && products.length > 0 && !visible.length && <p className="stock-note">ไม่พบสินค้าที่ตรงกับเงื่อนไข</p>}
+        </div>
+      )}
+    </section>
+  );
+}
