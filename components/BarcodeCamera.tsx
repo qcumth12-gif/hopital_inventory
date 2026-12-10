@@ -13,7 +13,7 @@ export function BarcodeCamera({ title = "สแกนบาร์โค้ดด
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handledRef = useRef(false);
   const onDetectedRef = useRef(onDetected);
-  onDetectedRef.current = onDetected;
+  useEffect(() => { onDetectedRef.current = onDetected; }, [onDetected]);
   const [status, setStatus] = useState("กำลังเปิดกล้อง...");
   const [error, setError] = useState("");
 

@@ -4,13 +4,15 @@ import { Check, Crop, RotateCcw, ZoomIn } from "lucide-react";
 import { useRef, useState, type PointerEvent } from "react";
 import { clampOffset, coverScale, cropSource, type Offset } from "@/lib/crop-math";
 
-const FRAME = 280; // on-screen frame size, px
+// On-screen frame size: 280px, or less on narrow phones so the card never overflows.
+const frameSize = () => (typeof window === "undefined" ? 280 : Math.max(200, Math.min(280, window.innerWidth - 84)));
 const OUTPUT = 800; // saved photo size, px
 
 /** Square crop: drag to move, slider to zoom; returns a square JPEG (base64) that fits the product icon. */
 export function PhotoCropper({ src, onDone, onCancel }: { src: string; onDone(jpegBase64: string): void; onCancel(): void }) {
   const image = useRef<HTMLImageElement | null>(null);
   const drag = useRef<{ x: number; y: number; start: Offset } | null>(null);
+  const [FRAME] = useState(frameSize);
   const [size, setSize] = useState<{ w: number; h: number }>();
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState<Offset>({ x: 0, y: 0 });

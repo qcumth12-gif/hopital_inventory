@@ -509,3 +509,23 @@ span.stock-photo { color: var(--muted); opacity: .6; cursor: inherit; }
 .cropper-zoom { display: flex; align-items: center; gap: 10px; margin: 14px 4px 4px; color: var(--muted); }
 .cropper-zoom input { flex: 1; accent-color: var(--teal); }
 .cropper-actions { justify-content: space-between; margin: 12px 0 0; }
+
+/* Small phones (≤650px): stock cards keep every field on screen; member rows stack */
+@media (max-width: 650px) {
+  .stock-page .stock-table .stock-name { min-width: 0; overflow-wrap: anywhere; }
+  .stock-page .stock-table td[data-label="จัดการ"] { grid-column: 2 / -1; grid-row: 4; display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+  .stock-page .stock-table td[data-label="จัดการ"] .stock-action { width: 40px; height: 40px; margin: 0; }
+  .checkout-item { grid-template-columns: 1fr; gap: 8px; }
+  .checkout-item > span:first-child { justify-self: start; font-size: 11px; font-weight: 700; color: var(--teal); }
+  .checkout-item small { overflow-wrap: anywhere; }
+  .checkout-item > div:last-child { display: flex; flex-wrap: wrap; gap: 8px; }
+  .checkout-item > div:last-child .button { flex: 1 1 120px; margin: 0; }
+}
+
+/* Phones: 16px form text stops iOS Safari zooming in on focus; dialogs fit short screens */
+@media (max-width: 800px) {
+  input, select, textarea { font-size: 16px !important; }
+  .scanner-modal-card, .withdraw-summary, .photo-viewer-card { max-height: calc(100dvh - 32px); overflow-y: auto; }
+  .photo-viewer-card img { max-height: calc(100dvh - 160px); }
+  .page-container { padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important; }
+}
