@@ -111,7 +111,6 @@ export function SideNav() {
 
 export function MobileNav() {
   const pathname = usePathname();
-  const role = useRole();
   const items: NavItem[] = [
     { href: "/", label: "ภาพรวม", icon: LayoutDashboard },
     { href: "/scan", label: "สแกน", icon: ScanLine },
