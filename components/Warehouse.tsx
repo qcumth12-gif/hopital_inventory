@@ -17,6 +17,7 @@ import { StockTable } from "./StockTable";
 import { PhotoViewer } from "./PhotoViewer";
 import { ProductPicker } from "./ProductPicker";
 import { SuccessCheck, successMessage } from "./SuccessCheck";
+import { BusyOverlay } from "./BusyOverlay";
 import { WithdrawCart } from "./WithdrawCart";
 import { ProductSummary } from "./ProductSummary";
 import { ProductEditDialog } from "./ProductEditDialog";
@@ -782,6 +783,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         celebrate("updateProduct", changes.productName);
         await reload();
       }); }} />}
+    <BusyOverlay busy={busy} />
     {success && <SuccessCheck key={success.key} message={success.message} detail={success.detail} onDone={closeSuccess} />}
     {photoTarget && <PhotoCamera onCapture={handlePhotoCaptured} onClose={() => setPhotoTarget(undefined)} />}
   </>;

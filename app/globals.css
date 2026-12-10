@@ -482,3 +482,14 @@ span.stock-photo { color: var(--muted); opacity: .6; cursor: inherit; }
 .stock-action:disabled { opacity: .35; cursor: not-allowed; }
 .stock-name { min-width: 140px; }
 .edit-sku { font-size: 12px; color: var(--muted); font-weight: 500; margin-left: 6px; }
+
+/* Loading overlay while an action saves */
+.busy-overlay { position: fixed; inset: 0; z-index: 75; display: grid; place-items: center; padding: 16px; background: rgba(11, 37, 56, 0.22); backdrop-filter: blur(2px); animation: busy-in .2s ease both; cursor: progress; }
+.busy-card { display: grid; justify-items: center; gap: 14px; min-width: 220px; padding: 26px 30px; border-radius: 18px; background: var(--white); box-shadow: 0 20px 50px rgba(11, 37, 56, 0.25); color: var(--navy); font-size: 14px; text-align: center; }
+.busy-spinner { position: relative; width: 56px; height: 56px; }
+.busy-spinner i { position: absolute; inset: 0; border-radius: 50%; border: 4px solid transparent; border-top-color: var(--teal); animation: busy-spin 1s cubic-bezier(.5, .1, .5, .9) infinite; }
+.busy-spinner i:nth-child(2) { inset: 8px; border-top-color: #f47230; animation-duration: 1.3s; animation-direction: reverse; }
+.busy-spinner i:nth-child(3) { inset: 16px; border-top-color: #257de0; animation-duration: 1.6s; }
+@keyframes busy-spin { to { transform: rotate(360deg); } }
+@keyframes busy-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .busy-spinner i { animation-duration: 3s; } }
