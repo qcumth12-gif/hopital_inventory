@@ -358,3 +358,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .login-card { padding: 28px 22px 22px; }
 }
 @media (prefers-reduced-motion: reduce) { .login-line-button { transition: none; } }
+
+/* Inline checkbox option inside a toolbar */
+.check-option { display: inline-flex; align-items: center; gap: 8px; font-size: 0.92rem; cursor: pointer; }
+.check-option input { width: 18px; height: 18px; accent-color: var(--primary, #2f7f7a); }

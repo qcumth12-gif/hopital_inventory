@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Camera } from "lucide-react";
+import { Camera, ScanLine } from "lucide-react";
 import { BarcodeCamera } from "./BarcodeCamera";
 import { PhotoCamera } from "./PhotoCamera";
 import { PageHeader } from "./PageHeader";
@@ -11,6 +11,7 @@ import { saveProfile } from "./layout/LineProfile";
 import { Dashboard, DashboardSkeleton, type DailyMovement, type RecentMovement } from "./Dashboard";
 import { stockState, type StockState } from "@/lib/stock-status";
 import { loginUrl } from "@/lib/login-guard";
+import { barcodePlan, labelTitle } from "@/lib/barcode-label";
 import { StockTable } from "./StockTable";
 
 type Product = {
@@ -88,7 +89,7 @@ async function callWarehouse<T>(action: string, fields: Record<string, unknown> 
   return result;
 }
 
-async function makeLabel(barcode: string, product: Product) {
+async function makeLabel(barcode: string, product: Product, title = product.productName) {
   const { default: bwip } = await import("bwip-js/browser");
   const bars = document.createElement("canvas");
   bwip.toCanvas(bars, { bcid: "code128", text: barcode, scale: 3, height: 18, padding: 12 });
@@ -102,7 +103,7 @@ async function makeLabel(barcode: string, product: Product) {
   ctx.fillStyle = "#000";
   ctx.textAlign = "center";
   ctx.font = "24px sans-serif";
-  ctx.fillText(product.productName, label.width / 2, 30, label.width - 32);
+  ctx.fillText(title, label.width / 2, 30, label.width - 32);
   ctx.drawImage(bars, (label.width - bars.width) / 2, 38);
   ctx.font = "16px sans-serif";
   ctx.fillText(`${product.sku} · ${barcode}`, label.width / 2, label.height - 19, label.width - 32);
@@ -146,6 +147,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [newBarcode, setNewBarcode] = useState("");
   const [scanInput, setScanInput] = useState("");
   const [registerBarcodes, setRegisterBarcodes] = useState<Record<string, string>>({});
+  const [labelNames, setLabelNames] = useState<Record<string, string>>({});
   const [scanTarget, setScanTarget] = useState<ScanTarget>();
   const [draftPhoto, setDraftPhoto] = useState("");
   const [photoTarget, setPhotoTarget] = useState<PhotoTarget>();
@@ -222,6 +224,10 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     const form = event.currentTarget;
     const fields: Record<string, unknown> = Object.fromEntries(new FormData(form));
     for (const key of ["minStock", "quantity"]) if (key in fields) fields[key] = Number(fields[key]);
+    const plan = barcodePlan(newBarcode, fields.generateBarcode === "on");
+    const labelName = String(fields.labelName ?? "");
+    delete fields.generateBarcode;
+    delete fields.labelName;
     void run(async () => {
       if (action === "createProduct" || action === "receiveStock" || action === "withdrawStock") {
         const key = JSON.stringify([action, fields]);
@@ -234,6 +240,13 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         await callWarehouse("setProductPhoto", { productId: result.item.productId, jpeg: draftPhoto });
         setDraftPhoto("");
       }
+      const created = action === "createProduct" ? result.item : undefined;
+      if (created && plan.kind === "register") {
+        await callWarehouse("registerBarcode", { productId: created.productId, barcode: plan.barcode });
+      } else if (created && plan.kind === "generate") {
+        await saveLabel(created, labelName);
+      }
+      if (created) setNewBarcode("");
       setPending(undefined);
       form.reset();
       setEditing(undefined);
@@ -298,6 +311,15 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     }
   }
 
+  async function saveLabel(product: Product, customName: string) {
+    const { barcode } = await callWarehouse<{ barcode: string }>("allocateBarcode", { productId: product.productId });
+    const title = labelTitle(customName, product.productName);
+    const url = await makeLabel(barcode, product, title);
+    await callWarehouse("attachBarcodePng", { productId: product.productId, barcode, pngBase64: url.split(",")[1] });
+    setPreview({ url, name: title, download: `${barcode}.png` });
+    setNotice(`สร้างป้ายบาร์โค้ด ${barcode} แล้ว กด "ดาวน์โหลด PNG" เพื่อนำไปพิมพ์`);
+  }
+
   async function showPhoto(product: Product) {
     const photo = await callWarehouse<{ mime: string; data: string }>("getProductPhoto", { productId: product.productId });
     setPreview({ url: `data:${photo.mime};base64,${photo.data}`, name: product.productName });
@@ -336,6 +358,18 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
           <label>ยอดขั้นต่ำ<input name="minStock" type="number" min="0" step="1" defaultValue={editingProduct?.minStock ?? 0} required /></label>
         </div>
         {!editingProduct && <>
+          <div className="form-grid">
+            <label>บาร์โค้ด (ถ้ามี)<input value={newBarcode} onChange={e => setNewBarcode(e.target.value)} maxLength={100} placeholder="สแกนหรือพิมพ์เลขบาร์โค้ดบนกล่อง" /></label>
+            <label>ชื่อบนป้ายบาร์โค้ด<input name="labelName" maxLength={120} placeholder="เว้นว่างเพื่อใช้ชื่อสิ่งของ" /></label>
+          </div>
+          <div className="toolbar">
+            <button type="button" className="button ghost" disabled={busy} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "newProductBarcode" }); }}>
+              <ScanLine size={18} /> สแกนบาร์โค้ดด้วยกล้อง
+            </button>
+            {!newBarcode.trim() && <label className="check-option">
+              <input type="checkbox" name="generateBarcode" defaultChecked /> ไม่มีบาร์โค้ด: สร้างให้พร้อมป้าย PNG สำหรับพิมพ์
+            </label>}
+          </div>
           <div className="toolbar">
             <button type="button" className="button ghost" disabled={busy} onClick={() => setPhotoTarget({ kind: "draft" })}>
               <Camera size={18} /> ถ่ายรูปสินค้า
@@ -568,13 +602,13 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
                 </button>
               </div>
             </form>
-            <button className="button ghost" disabled={busy} onClick={() => void run(async () => {
-              const { barcode } = await callWarehouse<{ barcode: string }>("allocateBarcode", { productId: product.productId });
-              const url = await makeLabel(barcode, product);
-              await callWarehouse("attachBarcodePng", { productId: product.productId, barcode, pngBase64: url.split(",")[1] });
-              setPreview({ url, name: product.productName, download: `${barcode}.png` });
-              setNotice("บันทึกป้ายบาร์โค้ดแล้ว");
-            })}>สร้างป้ายบาร์โค้ด PNG</button>
+            <div className="form-grid">
+              <label>ชื่อบนป้าย<input value={labelNames[product.productId] ?? ""} maxLength={120} placeholder={product.productName}
+                onChange={e => setLabelNames((prev) => ({ ...prev, [product.productId]: e.target.value }))} /></label>
+            </div>
+            <button className="button ghost" disabled={busy} onClick={() => void run(() => saveLabel(product, labelNames[product.productId] ?? ""))}>
+              สร้างป้ายบาร์โค้ด PNG
+            </button>
             <button className="button ghost" disabled={busy || product.quantity !== 0} onClick={() => {
               if (window.confirm(`ปิดใช้งานสินค้า ${product.productName}?`)) void run(async () => {
                 await callWarehouse("deleteProduct", { productId: product.productId }); await reload();
