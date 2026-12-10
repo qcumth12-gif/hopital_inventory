@@ -18,11 +18,12 @@ import { ProductPicker } from "./ProductPicker";
 import { SuccessCheck, successMessage } from "./SuccessCheck";
 import { WithdrawCart } from "./WithdrawCart";
 import { ProductSummary } from "./ProductSummary";
+import { BarcodeSection, MissingBarcodes } from "./BarcodeSection";
 import { withRequestIds, type CartItem } from "@/lib/withdraw-cart";
 
 type Product = {
   productId: string; sku: string; productName: string; category: string;
-  baseUnit: string; quantity: number; minStock: number; photoUrl?: string;
+  baseUnit: string; quantity: number; minStock: number; photoUrl?: string; barcode?: string;
 };
 type User = { lineUserId: string; displayName: string; role: "ADMIN" | "STAFF"; active: boolean };
 type Movement = {
@@ -126,6 +127,37 @@ async function makeLabel(barcode: string, product: Product, title = product.prod
   return label.toDataURL("image/png");
 }
 
+/** Lays label images out two per row on one white sheet. */
+async function makeSheet(urls: string[]) {
+  const images = await Promise.all(urls.map((url) => new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new window.Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("IMAGE_ERROR"));
+    image.src = url;
+  })));
+  const gap = 24;
+  const cellW = Math.max(...images.map((i) => i.width));
+  const cellH = Math.max(...images.map((i) => i.height));
+  const columns = Math.min(2, images.length);
+  const rows = Math.ceil(images.length / columns);
+  const sheet = document.createElement("canvas");
+  sheet.width = columns * cellW + (columns + 1) * gap;
+  sheet.height = rows * cellH + (rows + 1) * gap;
+  const ctx = sheet.getContext("2d");
+  if (!ctx) throw new Error("IMAGE_ERROR");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, sheet.width, sheet.height);
+  ctx.strokeStyle = "#d0d5dd";
+  ctx.setLineDash([6, 6]);
+  images.forEach((image, index) => {
+    const x = gap + (index % columns) * (cellW + gap);
+    const y = gap + Math.floor(index / columns) * (cellH + gap);
+    ctx.drawImage(image, x + (cellW - image.width) / 2, y + (cellH - image.height) / 2);
+    ctx.strokeRect(x - gap / 2, y - gap / 2, cellW + gap, cellH + gap);
+  });
+  return sheet.toDataURL("image/png");
+}
+
 async function resizePhoto(file: File) {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 12_000_000) {
     throw new Error("IMAGE_ERROR");
@@ -168,7 +200,6 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [newBarcode, setNewBarcode] = useState("");
   const [scanInput, setScanInput] = useState("");
   const [registerBarcodes, setRegisterBarcodes] = useState<Record<string, string>>({});
-  const [labelNames, setLabelNames] = useState<Record<string, string>>({});
   const [scanTarget, setScanTarget] = useState<ScanTarget>();
   const [draftPhoto, setDraftPhoto] = useState("");
   const [photoTarget, setPhotoTarget] = useState<PhotoTarget>();
@@ -341,17 +372,40 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       setNotice(`สแกนบาร์โค้ดแล้ว: ${code}`);
     } else if (target.kind === "registerProductBarcode") {
       setRegisterBarcodes((prev) => ({ ...prev, [target.productId]: code }));
-      setNotice(`สแกนบาร์โค้ดแล้ว: ${code} — กด "ผูกรหัสเดิม" เพื่อบันทึก`);
+      setNotice(`สแกนบาร์โค้ดแล้ว: ${code} — กด "ผูกรหัส" เพื่อบันทึก`);
     }
   }
 
-  async function saveLabel(product: Product, customName: string) {
+  /** Gives the product a barcode if it has none, draws its label and stores the PNG. */
+  async function createLabel(product: Product, customName: string) {
     const { barcode } = await callWarehouse<{ barcode: string }>("allocateBarcode", { productId: product.productId });
     const title = labelTitle(customName, product.productName);
     const url = await makeLabel(barcode, product, title);
     await callWarehouse("attachBarcodePng", { productId: product.productId, barcode, pngBase64: url.split(",")[1] });
+    return { barcode, title, url };
+  }
+
+  async function saveLabel(product: Product, customName: string) {
+    const { barcode, title, url } = await createLabel(product, customName);
     setPreview({ url, name: title, download: `${barcode}.png` });
-    setNotice(`สร้างป้ายบาร์โค้ด ${barcode} แล้ว กด "ดาวน์โหลด PNG" เพื่อนำไปพิมพ์`);
+    setNotice(`ป้ายบาร์โค้ด ${barcode} พร้อมแล้ว กด "ดาวน์โหลด PNG" เพื่อนำไปพิมพ์`);
+  }
+
+  /** Barcodes for every product that lacks one, with all labels on one printable sheet. */
+  function generateAll(items: Product[]) {
+    if (!window.confirm(`สร้างบาร์โค้ดให้สินค้า ${items.length} รายการ?`)) return;
+    void run(async () => {
+      const labels: string[] = [];
+      try {
+        for (const item of items) labels.push((await createLabel(item, "")).url);
+      } finally {
+        if (labels.length) {
+          setPreview({ url: await makeSheet(labels), name: `ป้ายบาร์โค้ด ${labels.length} รายการ`, download: "barcode-labels.png" });
+          await reload();
+        }
+      }
+      setNotice(`สร้างบาร์โค้ดแล้ว ${labels.length} รายการ กด "ดาวน์โหลด PNG" เพื่อพิมพ์ทั้งแผ่น`);
+    });
   }
 
   /** Withdraws each line in turn; lines already done leave the list, so a retry only sends the rest. */
@@ -618,6 +672,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
           </button>
         </div>
       </form>}
+      {mode === "products" && <MissingBarcodes products={products} busy={busy} onGenerateAll={generateAll} />}
       {(mode === "products" || mode === "scan") &&
         (mode === "scan" ? selected ? [selected] : [] : products).map(product => <details key={product.productId} className="warehouse-product" open={mode === "scan"}>
           <ProductSummary product={product} onShowPhoto={() => void run(() => showPhoto(product))} />
@@ -663,32 +718,21 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
             </div>
           </section>
           {mode === "products" && <>
-            <section className="product-card-section">
-              <h4>บาร์โค้ด</h4>
-              <form className="product-card-row" onSubmit={event => {
-                event.preventDefault();
-                const barcode = (registerBarcodes[product.productId] ?? "").trim();
-                if (!barcode) return;
-                void run(async () => {
-                  await callWarehouse("registerBarcode", { productId: product.productId, barcode });
-                  setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: "" }));
-                  setNotice("ผูกบาร์โค้ดแล้ว");
-                });
-              }}>
-                <label>บาร์โค้ดบนกล่อง<input name="barcode" value={registerBarcodes[product.productId] ?? ""} placeholder="สแกนหรือพิมพ์เลขบาร์โค้ด" onChange={e => setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: e.target.value }))} required maxLength={100} /></label>
-                <button type="button" className="button ghost" disabled={busy} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "registerProductBarcode", productId: product.productId }); }}>
-                  <ScanLine size={18} /> สแกน
-                </button>
-                <button className="button ghost" disabled={busy}>ผูกรหัส</button>
-              </form>
-              <div className="product-card-row">
-                <label>ชื่อบนป้าย<input value={labelNames[product.productId] ?? ""} maxLength={120} placeholder={product.productName}
-                  onChange={e => setLabelNames((prev) => ({ ...prev, [product.productId]: e.target.value }))} /></label>
-                <button className="button ghost" type="button" disabled={busy} onClick={() => void run(() => saveLabel(product, labelNames[product.productId] ?? ""))}>
-                  สร้างป้าย PNG
-                </button>
-              </div>
-            </section>
+            <BarcodeSection
+              product={product}
+              busy={busy}
+              scanned={registerBarcodes[product.productId] ?? ""}
+              onScannedChange={(value) => setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: value }))}
+              onScan={() => { prepareScanAudio(); setScanTarget({ kind: "registerProductBarcode", productId: product.productId }); }}
+              onRegister={(barcode) => void run(async () => {
+                await callWarehouse("registerBarcode", { productId: product.productId, barcode });
+                setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: "" }));
+                setNotice("ผูกบาร์โค้ดแล้ว");
+                await reload();
+              })}
+              onGenerate={(name) => void run(async () => { await saveLabel(product, name); await reload(); })}
+              onDownload={(name) => void run(() => saveLabel(product, name))}
+            />
             <footer className="product-card-danger">
               <span>{product.quantity !== 0 ? `ปิดใช้งานได้เมื่อคงเหลือเป็น 0 (ตอนนี้ ${product.quantity} ${product.baseUnit})` : "สินค้านี้ไม่มีคงเหลือ ปิดใช้งานได้"}</span>
               <button className="button danger" type="button" disabled={busy || product.quantity !== 0} onClick={() => {

@@ -1,0 +1,48 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { vi } from "vitest";
+import { BarcodeSection, MissingBarcodes } from "@/components/BarcodeSection";
+
+const product = { productId: "a", productName: "สบู่", baseUnit: "ชิ้น" };
+const handlers = () => ({ onGenerate: vi.fn(), onRegister: vi.fn(), onScan: vi.fn(), onDownload: vi.fn() });
+
+describe("BarcodeSection", () => {
+  it("offers to generate or bind when the product has no barcode", () => {
+    const h = handlers();
+    render(<BarcodeSection product={product} busy={false} scanned="" onScannedChange={vi.fn()} {...h} />);
+    expect(screen.getByText("ยังไม่มีบาร์โค้ด")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("ชื่อบนป้าย"), { target: { value: "สบู่ก้อน" } });
+    fireEvent.click(screen.getByRole("button", { name: /สร้างบาร์โค้ดใหม่/ }));
+    expect(h.onGenerate).toHaveBeenCalledWith("สบู่ก้อน");
+    expect(screen.getByRole("button", { name: /ผูกรหัส/ })).toBeInTheDocument();
+  });
+  it("binds a typed barcode", () => {
+    const h = handlers();
+    render(<BarcodeSection product={product} busy={false} scanned="885123" onScannedChange={vi.fn()} {...h} />);
+    fireEvent.click(screen.getByRole("button", { name: /ผูกรหัส/ }));
+    expect(h.onRegister).toHaveBeenCalledWith("885123");
+  });
+  it("shows the barcode and a download when it has one", () => {
+    const h = handlers();
+    render(<BarcodeSection product={{ ...product, barcode: "MTH-ABC" }} busy={false} scanned="" onScannedChange={vi.fn()} {...h} />);
+    expect(screen.getByText("MTH-ABC")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /สร้างบาร์โค้ดใหม่/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /ผูกรหัส/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /ดาวน์โหลดป้าย PNG/ }));
+    expect(h.onDownload).toHaveBeenCalledWith("");
+  });
+});
+
+describe("MissingBarcodes", () => {
+  it("counts products without a barcode and generates them all", () => {
+    const onGenerateAll = vi.fn();
+    render(<MissingBarcodes products={[product, { ...product, productId: "b", barcode: "X" }, { ...product, productId: "c" }]}
+      busy={false} onGenerateAll={onGenerateAll} />);
+    expect(screen.getByRole("status")).toHaveTextContent("สินค้ายังไม่มีบาร์โค้ด 2 รายการ");
+    fireEvent.click(screen.getByRole("button", { name: /สร้างบาร์โค้ดให้ทั้งหมด/ }));
+    expect(onGenerateAll.mock.calls[0][0].map((p: { productId: string }) => p.productId)).toEqual(["a", "c"]);
+  });
+  it("renders nothing when every product has a barcode", () => {
+    const { container } = render(<MissingBarcodes products={[{ ...product, barcode: "X" }]} busy={false} onGenerateAll={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});

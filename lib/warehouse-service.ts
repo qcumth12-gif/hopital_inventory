@@ -201,8 +201,10 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
     case "listProducts": {
       const rows = await selectAll<ProductRow>((from, to) => db.from("products").select(PRODUCT_COLUMNS)
         .eq("active", true).order("created_at").order("sku").range(from, to));
-      const photos = await photoUrls(db);
-      return { items: rows.map((row) => ({ ...publicProduct(row), photoUrl: photos.get(row.product_id) })) };
+      const [photos, barcodes] = await Promise.all([photoUrls(db), barcodesByProduct(db)]);
+      return { items: rows.map((row) => ({
+        ...publicProduct(row), photoUrl: photos.get(row.product_id), barcode: barcodes.get(row.product_id),
+      })) };
     }
     case "getDashboard": {
       // Products, 90 days of daily IN/OUT (the page picks 7/30/90), month totals with last month's
@@ -389,6 +391,13 @@ async function barcodeAction(db: SupabaseClient, body: Body): Promise<Result> {
     productName: product.product_name,
     sku: product.sku,
   };
+}
+
+/** Product id → its barcode. */
+async function barcodesByProduct(db: SupabaseClient): Promise<Map<string, string>> {
+  const rows = await selectAll<{ product_id: string; barcode: string }>((from, to) =>
+    db.from("barcodes").select("product_id, barcode").order("product_id").range(from, to));
+  return new Map(rows.map((row) => [row.product_id, row.barcode]));
 }
 
 /** Product id → a signed link to its photo, valid for an hour, in one storage call. */
