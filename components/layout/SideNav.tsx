@@ -15,19 +15,19 @@ export const staffNav: NavItem[] = [
   { href: "/scan", label: "ค้นหาบาร์โค้ด", icon: ScanLine },
   { href: "/stock", label: "สต็อก", icon: Boxes },
   { href: "/checkout", label: "เบิกของ", icon: PackageMinus },
+  { href: "/receive", label: "รับเข้าคลัง", icon: PackageCheck },
   { href: "/admin/products", label: "เพิ่มสินค้า", icon: PackagePlus },
 ];
 
 export const adminNav: NavItem[] = [
   { href: "/admin", label: "ศูนย์ควบคุม", icon: ShieldCheck },
-  { href: "/admin/receive", label: "รับเข้าคลัง", icon: PackageCheck },
   { href: "/admin/transactions", label: "ประวัติรับเข้า", icon: History },
   { href: "/admin/users", label: "จัดการผู้ใช้", icon: Users },
 ];
 
 /** Route → label, shared with the top bar breadcrumb. */
 export const NAV_LABELS: Record<string, string> = Object.fromEntries(
-  [...staffNav, ...adminNav, { href: "/admin/stock-count", label: "ตรวจนับสต็อก" }, { href: "/history", label: "ประวัติ" }]
+  [...staffNav, ...adminNav, { href: "/admin/stock-count", label: "ตรวจนับสต็อก" }, { href: "/admin/receive", label: "รับเข้าคลัง" }, { href: "/history", label: "ประวัติ" }]
     .map(({ href, label }) => [href, label]),
 );
 
@@ -115,10 +115,9 @@ export function MobileNav() {
   const items: NavItem[] = [
     { href: "/", label: "ภาพรวม", icon: LayoutDashboard },
     { href: "/scan", label: "สแกน", icon: ScanLine },
+    { href: "/stock", label: "สต็อก", icon: Boxes },
     { href: "/checkout", label: "เบิก", icon: PackageMinus },
-    role === "ADMIN"
-      ? { href: "/admin/receive", label: "รับ", icon: PackageCheck }
-      : { href: "/stock", label: "สต็อก", icon: Boxes },
+    { href: "/receive", label: "รับ", icon: PackageCheck },
   ];
   return (
     <nav className="mobile-nav" aria-label="เมนูมือถือ">

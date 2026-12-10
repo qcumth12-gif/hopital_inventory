@@ -39,17 +39,15 @@ describe("AppShell", () => {
     expect(await screen.findByRole("link", { name: "จัดการผู้ใช้" })).toBeInTheDocument();
   });
 
-  it("gives staff a 4-button mobile bar ending in stock", () => {
+  it("gives everyone a 5-button mobile bar with receive", () => {
     render(<AppShell><div /></AppShell>);
     const bar = screen.getByRole("navigation", { name: "เมนูมือถือ" });
-    expect(within(bar).getAllByRole("link").map((a) => a.textContent)).toEqual(["ภาพรวม", "สแกน", "เบิก", "สต็อก"]);
+    expect(within(bar).getAllByRole("link").map((a) => a.textContent)).toEqual(["ภาพรวม", "สแกน", "สต็อก", "เบิก", "รับ"]);
+    expect(within(bar).getByRole("link", { name: "รับ" })).toHaveAttribute("href", "/receive");
   });
 
-  it("gives admins receive as the 4th mobile button", async () => {
-    localStorage.setItem("wh_profile", JSON.stringify({ displayName: "ก", role: "ADMIN" }));
+  it("lists receive in the staff sidebar", () => {
     render(<AppShell><div /></AppShell>);
-    const bar = screen.getByRole("navigation", { name: "เมนูมือถือ" });
-    const receive = await within(bar).findByRole("link", { name: "รับ" });
-    expect(receive).toHaveAttribute("href", "/admin/receive");
+    expect(screen.getByRole("link", { name: "รับเข้าคลัง" })).toHaveAttribute("href", "/receive");
   });
 });

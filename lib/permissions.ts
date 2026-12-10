@@ -1,11 +1,11 @@
 /**
- * ADMIN: everything, including members (add, edit, approve, deactivate) and receiving stock.
- * STAFF: day-to-day work plus full product CRUD; never member management or approvals.
+ * ADMIN: everything, including members (add, edit, approve, deactivate) and the movement history.
+ * STAFF: day-to-day work, receiving and full product CRUD; never member management or approvals.
  */
 const STAFF_ACTIONS = new Set([
   "getCurrentUser", "getDashboard", "lookupBarcode", "getProductPhoto", "withdrawStock",
   "listProducts", "createProduct", "updateProduct", "deleteProduct",
-  "setProductPhoto", "allocateBarcode", "registerBarcode", "attachBarcodePng",
+  "setProductPhoto", "allocateBarcode", "registerBarcode", "attachBarcodePng", "receiveStock",
 ]);
 
 export function canPerform(role: string, action: string) {

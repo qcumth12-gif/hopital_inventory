@@ -4,10 +4,10 @@ import { canPerform } from "@/lib/permissions";
 describe("canPerform", () => {
   it("lets staff create, edit and delete products", () => {
     for (const action of ["listProducts", "createProduct", "updateProduct", "deleteProduct", "setProductPhoto",
-      "allocateBarcode", "registerBarcode", "attachBarcodePng"]) expect(canPerform("STAFF", action)).toBe(true);
+      "allocateBarcode", "registerBarcode", "attachBarcodePng", "receiveStock"]) expect(canPerform("STAFF", action)).toBe(true);
   });
   it("keeps member management and approval for admins", () => {
-    for (const action of ["listUsers", "createUser", "updateUser", "deleteUser", "receiveStock", "listTransactions"]) {
+    for (const action of ["listUsers", "createUser", "updateUser", "deleteUser", "listTransactions"]) {
       expect(canPerform("STAFF", action)).toBe(false);
       expect(canPerform("ADMIN", action)).toBe(true);
     }

@@ -14,6 +14,7 @@ import { loginUrl } from "@/lib/login-guard";
 import { barcodePlan, labelTitle } from "@/lib/barcode-label";
 import { StockTable } from "./StockTable";
 import { PhotoViewer } from "./PhotoViewer";
+import { ProductPicker } from "./ProductPicker";
 
 type Product = {
   productId: string; sku: string; productName: string; category: string;
@@ -158,6 +159,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [draftPhoto, setDraftPhoto] = useState("");
   const [photoTarget, setPhotoTarget] = useState<PhotoTarget>();
   const [preview, setPreview] = useState<{ url: string; name: string; download?: string }>();
+  const selectedProduct = products.find((p) => p.productId === selectedProductId);
   const closePreview = useCallback(() => setPreview(undefined), []);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -333,7 +335,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     setPreview({ url: `data:${photo.mime};base64,${photo.data}`, name: product.productName });
   }
 
-  const adminMode = mode === "users" || mode === "receive" || mode === "transactions";
+  const adminMode = mode === "users" || mode === "transactions";
   const allowed = !!actor && (!adminMode || actor.role === "ADMIN");
   return <>
     {mode !== "overview" && <PageHeader title={titles[mode]} description="คลังเวชภัณฑ์ MAIN" />}
@@ -474,19 +476,20 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
           </form>
         ) : (
           <form onSubmit={event => submit(event, "receiveStock")}>
+            <ProductPicker
+              products={products}
+              selectedId={selectedProductId}
+              onSelect={setSelectedProductId}
+              onLookupBarcode={async (barcode) => (await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item}
+              onScan={() => { prepareScanAudio(); setScanTarget({ kind: "selectProduct" }); }}
+            />
+            <input type="hidden" name="productId" value={selectedProductId} />
             <div className="form-grid">
-              <label>สินค้า<select name="productId" required value={selectedProductId} onChange={e => setSelectedProductId(e.target.value)}>
-                <option value="" disabled>เลือกสินค้า</option>
-                {products.map(p => <option key={p.productId} value={p.productId}>{p.sku} · {p.productName} ({p.baseUnit})</option>)}
-              </select></label>
-              <label>จำนวน<input type="number" name="quantity" min="1" step="1" required /></label>
-              <label>เลขอ้างอิง<input name="reference" maxLength={160} /></label>
+              <label>จำนวนที่รับเข้า{selectedProduct && ` (${selectedProduct.baseUnit})`}<input type="number" name="quantity" min="1" step="1" required inputMode="numeric" /></label>
+              <label>เลขอ้างอิง / ใบส่งของ<input name="reference" maxLength={160} placeholder="ไม่บังคับ" /></label>
             </div>
             <div className="toolbar">
-              <button className="button primary" disabled={busy}>บันทึกรับเข้า</button>
-              <button type="button" className="button ghost" disabled={busy} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "selectProduct" }); }}>
-                <Camera size={18} /> สแกนบาร์โค้ดเลือกสินค้า
-              </button>
+              <button className="button primary" disabled={busy || !selectedProductId}>บันทึกรับเข้า</button>
             </div>
           </form>
         )}
