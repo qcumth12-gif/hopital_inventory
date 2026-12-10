@@ -5,6 +5,7 @@ import Script from "next/script";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { careName, hospitalName } from "@/lib/branding";
+import { clearLoginAttempts, recordLoginAttempt } from "@/lib/login-guard";
 import { saveProfile } from "./layout/LineProfile";
 
 type Liff = {
@@ -15,7 +16,7 @@ type Liff = {
   getDecodedIDToken?: () => { name?: string; picture?: string } | null;
 };
 
-type Status = "loading" | "signing-in" | "pending" | "forbidden" | "error" | "not-configured";
+type Status = "loading" | "signing-in" | "pending" | "forbidden" | "error" | "not-configured" | "loop";
 
 const liffId = process.env.NEXT_PUBLIC_LIFF_ID?.trim();
 
@@ -25,6 +26,7 @@ const statusText: Record<Status, string> = {
   pending: "บัญชีของคุณรอผู้ดูแลระบบอนุมัติ ส่ง LINE User ID ด้านล่างให้ผู้ดูแล แล้วกดลองอีกครั้ง",
   forbidden: "บัญชีนี้ไม่มีสิทธิ์ใช้งานระบบ",
   error: "เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง",
+  loop: "เข้าสู่ระบบกับ LINE แล้วแต่ระบบยังไม่ได้รับสถานะล็อกอินกลับมา ให้ผู้ดูแลตรวจว่า Endpoint URL ของ LIFF เป็นที่อยู่ของหน้านี้ (…/login) แล้วลองใหม่",
   "not-configured": "ยังไม่ได้ตั้งค่าการเข้าสู่ระบบ (NEXT_PUBLIC_LIFF_ID / SESSION_SECRET)",
 };
 
@@ -46,6 +48,8 @@ export function LoginScreen() {
       setStatus("loading");
       await liff.init({ liffId });
       if (!liff.isLoggedIn()) {
+        // Stop instead of looping forever if LINE keeps sending us back signed out.
+        if (!recordLoginAttempt(sessionStorage, Date.now())) return setStatus("loop");
         liff.login({ redirectUri: window.location.href });
         return;
       }
@@ -58,6 +62,7 @@ export function LoginScreen() {
       });
       const result = await response.json();
       if (result.success) {
+        clearLoginAttempts(sessionStorage);
         saveProfile({ displayName: result.user.displayName, role: result.user.role, pictureUrl: claims?.picture });
         router.replace(next);
         return;
@@ -85,7 +90,7 @@ export function LoginScreen() {
         </p>
         {lineUserId && <p className="login-id"><code>{lineUserId}</code></p>}
         {!working && status !== "not-configured" && (
-          <button type="button" className="button primary login-button" onClick={() => void signIn()}>
+          <button type="button" className="button primary login-button" onClick={() => { clearLoginAttempts(sessionStorage); void signIn(); }}>
             {status === "pending" ? "ตรวจสอบสถานะอีกครั้ง" : "เข้าสู่ระบบด้วย LINE"}
           </button>
         )}

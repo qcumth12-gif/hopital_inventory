@@ -10,6 +10,7 @@ import { PageHeader } from "./PageHeader";
 import { saveProfile } from "./layout/LineProfile";
 import { Dashboard, DashboardSkeleton, type DailyMovement, type RecentMovement } from "./Dashboard";
 import { stockState, type StockState } from "@/lib/stock-status";
+import { loginUrl } from "@/lib/login-guard";
 import { StockTable } from "./StockTable";
 
 type Product = {
@@ -79,7 +80,7 @@ async function callWarehouse<T>(action: string, fields: Record<string, unknown> 
     body: JSON.stringify({ ...fields, action }),
   });
   if (response.status === 401) {
-    window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+    window.location.href = loginUrl(window.location.pathname, window.location.search);
     return new Promise<T>(() => {});
   }
   const result = await response.json();

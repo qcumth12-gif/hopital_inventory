@@ -1,0 +1,33 @@
+const ATTEMPTS_KEY = "wh_login_attempts";
+const WINDOW_MS = 120_000;
+const MAX_ATTEMPTS = 2;
+
+/** Login URL that keeps the query string, so LINE's return parameters (?code=...) reach /login's liff.init(). */
+export function loginUrl(pathname: string, search: string): string {
+  const params = new URLSearchParams(search);
+  params.set("next", pathname);
+  return `/login?${params}`;
+}
+
+/**
+ * Counts trips to LINE's login page. Returns false once there have been too many in two minutes,
+ * which means the sign-in keeps coming back unfinished: stop and tell the user instead of looping.
+ */
+export function recordLoginAttempt(storage: Pick<Storage, "getItem" | "setItem">, now: number): boolean {
+  let recent: number[] = [];
+  try {
+    const saved = JSON.parse(storage.getItem(ATTEMPTS_KEY) ?? "[]");
+    if (Array.isArray(saved)) recent = saved.filter((t): t is number => typeof t === "number" && now - t < WINDOW_MS);
+  } catch {
+    recent = [];
+  }
+  if (recent.length >= MAX_ATTEMPTS) return false;
+  try {
+    storage.setItem(ATTEMPTS_KEY, JSON.stringify([...recent, now]));
+  } catch {
+    // Storage unavailable: allow the attempt.
+  }
+  return true;
+}
+
+export const clearLoginAttempts = (storage: Pick<Storage, "removeItem">) => storage.removeItem(ATTEMPTS_KEY);
