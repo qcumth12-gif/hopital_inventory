@@ -10,7 +10,7 @@ export function QuickActions({ isAdmin }: { isAdmin: boolean }) {
     { href: "/stock", label: "ยอดคงเหลือ", icon: Boxes },
     ...(isAdmin ? [
       { href: "/admin/receive", label: "รับเข้าคลัง", icon: PackageCheck },
-      { href: "/admin/products", label: "จัดการสินค้า", icon: ClipboardList },
+      { href: "/admin/products", label: "เพิ่มสินค้า", icon: ClipboardList },
       { href: "/admin/transactions", label: "ประวัติ", icon: History },
     ] : []),
   ];

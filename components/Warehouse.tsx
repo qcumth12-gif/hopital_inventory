@@ -53,7 +53,7 @@ function playScanTone(audio: AudioContext | null) {
   tone.stop(start + 0.11);
 }
 const titles = {
-  overview: "ภาพรวมคลังเวชภัณฑ์", stock: "ยอดคงเหลือในคลัง", products: "จัดการสินค้า", receive: "รับสินค้าเข้าคลัง",
+  overview: "ภาพรวมคลังเวชภัณฑ์", stock: "ยอดคงเหลือในคลัง", products: "เพิ่มสินค้า", receive: "รับสินค้าเข้าคลัง",
   withdraw: "เบิกของออกจากคลัง", users: "จัดการผู้ใช้", scan: "ค้นหาด้วยบาร์โค้ด",
   transactions: "ประวัติรับเข้า / เบิกออก",
 };

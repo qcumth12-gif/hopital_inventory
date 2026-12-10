@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Boxes, ClipboardList, History, LayoutDashboard, PackageCheck, PackageMinus, PanelLeftClose, PanelLeftOpen,
+  Boxes, History, LayoutDashboard, PackageCheck, PackageMinus, PackagePlus, PanelLeftClose, PanelLeftOpen,
   ScanLine, ShieldCheck, Users, type LucideIcon,
 } from "lucide-react";
 
@@ -15,7 +15,7 @@ export const staffNav: NavItem[] = [
   { href: "/scan", label: "ค้นหาบาร์โค้ด", icon: ScanLine },
   { href: "/stock", label: "สต็อก", icon: Boxes },
   { href: "/checkout", label: "เบิกของ", icon: PackageMinus },
-  { href: "/admin/products", label: "จัดการสินค้า", icon: ClipboardList },
+  { href: "/admin/products", label: "เพิ่มสินค้า", icon: PackagePlus },
 ];
 
 export const adminNav: NavItem[] = [

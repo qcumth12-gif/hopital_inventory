@@ -30,7 +30,7 @@ describe("AppShell", () => {
     render(<AppShell><div /></AppShell>);
     expect(screen.queryByText("ผู้ดูแลระบบ")).toBeNull();
     expect(screen.queryByRole("link", { name: "จัดการผู้ใช้" })).toBeNull();
-    expect(screen.getByRole("link", { name: "จัดการสินค้า" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "เพิ่มสินค้า" })).toBeInTheDocument();
   });
 
   it("shows the admin group for an admin", async () => {
