@@ -3,7 +3,7 @@ import { readSession, SESSION_COOKIE, sessionConfigured } from "@/lib/session";
 import { runWarehouseAction, warehouseConfigured, warehouseDatabase, WarehouseError } from "@/lib/warehouse-service";
 
 const actions = new Set([
-  "getCurrentUser", "listProducts", "listTransactions", "createProduct", "updateProduct", "deleteProduct",
+  "getCurrentUser", "getDashboard", "listProducts", "listTransactions", "createProduct", "updateProduct", "deleteProduct",
   "receiveStock", "withdrawStock", "listUsers", "createUser", "updateUser", "deleteUser",
   "lookupBarcode", "allocateBarcode", "attachBarcodePng", "registerBarcode",
   "setProductPhoto", "getProductPhoto",

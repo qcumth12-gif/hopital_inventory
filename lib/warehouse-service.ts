@@ -21,7 +21,7 @@ function fail(code: string): never {
 const PHOTO_BUCKET = "product-photos";
 const BARCODE_BUCKET = "barcode-labels";
 const MAX_INT = 2_147_483_647;
-const STAFF_ACTIONS = new Set(["listProducts", "getCurrentUser", "lookupBarcode", "getProductPhoto", "withdrawStock"]);
+const STAFF_ACTIONS = new Set(["getDashboard", "listProducts", "getCurrentUser", "lookupBarcode", "getProductPhoto", "withdrawStock"]);
 // Codes the database functions raise on purpose; anything else is an internal error.
 const DATABASE_CODES = new Set([
   "INVALID_QUANTITY", "REQUEST_CONFLICT", "PRODUCT_NOT_FOUND", "INSUFFICIENT_STOCK", "DUPLICATE_SKU",
@@ -200,6 +200,28 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
       const rows = await selectAll<ProductRow>((from, to) => db.from("products").select(PRODUCT_COLUMNS)
         .eq("active", true).order("created_at").order("sku").range(from, to));
       return { items: rows.map(publicProduct) };
+    }
+    case "getDashboard": {
+      // Products plus daily receive/withdraw totals for the last 14 days (Bangkok dates).
+      const days = 14;
+      const dayKey = (date: Date) => date.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+      const today = new Date();
+      const daily = Array.from({ length: days }, (_, index) => ({
+        date: dayKey(new Date(today.getTime() - (days - 1 - index) * 86_400_000)), in: 0, out: 0,
+      }));
+      const since = new Date(`${daily[0].date}T00:00:00+07:00`).toISOString();
+      const [products, movements] = await Promise.all([
+        selectAll<ProductRow>((from, to) => db.from("products").select(PRODUCT_COLUMNS)
+          .eq("active", true).order("created_at").order("sku").range(from, to)),
+        selectAll<{ created_at: string; type: string; quantity: number }>((from, to) => db.from("inventory_transactions")
+          .select("created_at, type, quantity").gte("created_at", since).order("seq").range(from, to)),
+      ]);
+      const byDate = new Map(daily.map((day) => [day.date, day]));
+      for (const row of movements) {
+        const day = byDate.get(dayKey(new Date(row.created_at)));
+        if (day) day[row.type === "OUT" ? "out" : "in"] += row.quantity;
+      }
+      return { items: products.map(publicProduct), daily };
     }
     case "listTransactions": {
       const rows = await selectAll<Record<string, unknown>>((from, to) => db.from("inventory_transactions")

@@ -8,6 +8,7 @@ import { BarcodeCamera } from "./BarcodeCamera";
 import { PhotoCamera } from "./PhotoCamera";
 import { PageHeader } from "./PageHeader";
 import { saveProfile } from "./layout/LineProfile";
+import { Dashboard, type DailyMovement } from "./Dashboard";
 
 type Product = {
   productId: string; sku: string; productName: string; category: string;
@@ -130,6 +131,7 @@ export function Warehouse({ mode }: { mode: Mode }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
+  const [daily, setDaily] = useState<DailyMovement[]>([]);
   const [actor, setActor] = useState<User>();
   const [selected, setSelected] = useState<Product>();
   const [editing, setEditing] = useState<User>();
@@ -165,9 +167,10 @@ export function Warehouse({ mode }: { mode: Mode }) {
   const reload = useCallback(async () => {
     // One request per page: every reply also carries the signed-in user (actor).
     const action = mode === "users" ? "listUsers" : mode === "transactions" ? "listTransactions"
-      : mode === "stock" || mode === "withdraw" || mode === "products" || mode === "receive" ? "listProducts"
+      : mode === "stock" ? "getDashboard"
+      : mode === "withdraw" || mode === "products" || mode === "receive" ? "listProducts"
       : "getCurrentUser";
-    let result: { actor: User; items?: unknown[] };
+    let result: { actor: User; items?: unknown[]; daily?: DailyMovement[] };
     try {
       result = await callWarehouse(action);
     } catch (cause) {
@@ -181,6 +184,7 @@ export function Warehouse({ mode }: { mode: Mode }) {
     if (action === "listUsers") setUsers(result.items as User[]);
     else if (action === "listTransactions") setMovements(result.items as Movement[]);
     else if (action === "listProducts") setProducts(result.items as Product[]);
+    else if (action === "getDashboard") { setProducts(result.items as Product[]); setDaily(result.daily ?? []); }
   }, [mode]);
 
   const report = (cause: unknown) => {
@@ -298,6 +302,7 @@ export function Warehouse({ mode }: { mode: Mode }) {
     {!actor && !error && <p className="loading-line" role="status"><span className="login-spinner" aria-hidden="true" /> กำลังโหลด…</p>}
     {notice && <p role="status">{notice}</p>}
     {actor && adminMode && !allowed && <p role="alert">หน้านี้สำหรับผู้ดูแลระบบ</p>}
+    {allowed && mode === "stock" && <Dashboard products={products} daily={daily} />}
     {allowed && <div className="panel">
       {mode === "stock" && <nav className="toolbar" aria-label="จัดการคลัง">
         <Link className="button primary" href="/checkout">เบิกของ</Link>
