@@ -83,4 +83,19 @@ describe("StockTable", () => {
     expect(onShowPhoto).toHaveBeenCalledWith(withPhoto);
     expect(screen.getByRole("button", { name: "ไม่มีรูป ถุงมือ ไซส์ M" })).toBeDisabled();
   });
+
+  it("offers edit and delete per row when allowed", () => {
+    const onEdit = vi.fn(), onDelete = vi.fn();
+    const empty = { ...items[0], quantity: 0 };
+    render(<StockTable products={[empty, items[1]]} onShowPhoto={noop} onLookupBarcode={vi.fn()} onEdit={onEdit} onDelete={onDelete} />);
+    fireEvent.click(screen.getByRole("button", { name: "แก้ไข หน้ากากอนามัย" }));
+    expect(onEdit).toHaveBeenCalledWith(empty);
+    fireEvent.click(screen.getByRole("button", { name: "ลบ หน้ากากอนามัย" }));
+    expect(onDelete).toHaveBeenCalledWith(empty);
+    expect(screen.getByRole("button", { name: "ลบ ถุงมือ ไซส์ M" })).toBeDisabled();
+  });
+  it("hides the actions column without handlers", () => {
+    render(<StockTable products={items} onShowPhoto={noop} onLookupBarcode={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /^แก้ไข/ })).toBeNull();
+  });
 });

@@ -19,6 +19,7 @@ import { ProductPicker } from "./ProductPicker";
 import { SuccessCheck, successMessage } from "./SuccessCheck";
 import { WithdrawCart } from "./WithdrawCart";
 import { ProductSummary } from "./ProductSummary";
+import { ProductEditDialog } from "./ProductEditDialog";
 import { BarcodeSection, MissingBarcodes } from "./BarcodeSection";
 import { withRequestIds, type CartItem } from "@/lib/withdraw-cart";
 
@@ -467,6 +468,15 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         products={productsLoaded ? products : undefined}
         initialStatus={initialStatus}
         canAddProduct
+        onEdit={(product) => setEditingProduct(product as Product)}
+        onDelete={(product) => {
+          prepareScanAudio();
+          if (window.confirm(`ลบสินค้า ${product.productName}?`)) void run(async () => {
+            await callWarehouse("deleteProduct", { productId: product.productId });
+            celebrate("deleteProduct", product.productName);
+            await reload();
+          });
+        }}
         onShowPhoto={(product) => void run(() => showPhoto(product as Product))}
         onLookupBarcode={async (barcode) => (await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item}
         onScanWithCamera={() => new Promise((resolve) => { prepareScanAudio(); setScanTarget({ kind: "stockSearch", resolve }); })}
@@ -764,6 +774,14 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       if (scanTarget.kind === "stockSearch") scanTarget.resolve(undefined);
       setScanTarget(undefined);
     }} />}
+    {mode === "stock" && editingProduct && <ProductEditDialog product={editingProduct} busy={busy}
+      onClose={() => setEditingProduct(undefined)}
+      onSave={(changes) => { prepareScanAudio(); void run(async () => {
+        await callWarehouse("updateProduct", changes);
+        setEditingProduct(undefined);
+        celebrate("updateProduct", changes.productName);
+        await reload();
+      }); }} />}
     {success && <SuccessCheck key={success.key} message={success.message} detail={success.detail} onDone={closeSuccess} />}
     {photoTarget && <PhotoCamera onCapture={handlePhotoCaptured} onClose={() => setPhotoTarget(undefined)} />}
   </>;

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CircleAlert, CircleCheck, ImageIcon, PackageX, Plus, ScanLine, Search } from "lucide-react";
+import { Pencil, Trash2, CircleAlert, CircleCheck, ImageIcon, PackageX, Plus, ScanLine, Search } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { STOCK_LABEL, stockState, type StockState } from "@/lib/stock-status";
 
@@ -22,6 +22,9 @@ type Props = {
   initialStatus?: StockState;
   /** Shows a shortcut to the add-product form. */
   canAddProduct?: boolean;
+  /** When given, each row gets edit and delete buttons. */
+  onEdit?(product: StockProduct): void;
+  onDelete?(product: StockProduct): void;
 };
 
 const number = new Intl.NumberFormat("th-TH");
@@ -29,7 +32,7 @@ const STATE_ICON = { ok: CircleCheck, near: CircleAlert, low: PackageX };
 
 const normalize = (text: string) => text.trim().toLowerCase();
 
-export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithCamera, initialStatus, canAddProduct }: Props) {
+export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithCamera, initialStatus, canAddProduct, onEdit, onDelete }: Props) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState<StockState | "">(initialStatus ?? "");
@@ -113,12 +116,12 @@ export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithC
         <div className="stock-table-wrap">
           <table className="stock-table">
             <thead>
-              <tr><th>รูป</th><th>รหัส</th><th>ชื่อ</th><th className="num">คงเหลือ</th><th>หน่วย</th><th className="num">ขั้นต่ำ</th><th>สถานะ</th></tr>
+              <tr><th>รูป</th><th>รหัส</th><th>ชื่อ</th><th className="num">คงเหลือ</th><th>หน่วย</th><th className="num">ขั้นต่ำ</th><th>สถานะ</th>{onEdit && <th aria-label="จัดการ" />}</tr>
             </thead>
             <tbody>
               {!products && Array.from({ length: 6 }, (_, i) => (
                 <tr key={i} data-testid="stock-skeleton" className="stock-skeleton" aria-hidden="true">
-                  {Array.from({ length: 7 }, (_, j) => <td key={j}><span /></td>)}
+                  {Array.from({ length: onEdit ? 8 : 7 }, (_, j) => <td key={j}><span /></td>)}
                 </tr>
               ))}
               {visible.map((p) => {
@@ -148,6 +151,19 @@ export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithC
                         <Icon size={13} aria-hidden="true" />{STOCK_LABEL[state]}
                       </span>
                     </td>
+                    {onEdit && (
+                      <td data-label="จัดการ" className="stock-actions">
+                        <button type="button" className="stock-action" aria-label={`แก้ไข ${p.productName}`} title="แก้ไข" onClick={() => onEdit(p)}>
+                          <Pencil size={15} aria-hidden="true" />
+                        </button>
+                        {onDelete && (
+                          <button type="button" className="stock-action danger" aria-label={`ลบ ${p.productName}`}
+                            title={p.quantity === 0 ? "ลบสินค้า" : "ลบได้เมื่อคงเหลือเป็น 0"} disabled={p.quantity !== 0} onClick={() => onDelete(p)}>
+                            <Trash2 size={15} aria-hidden="true" />
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
