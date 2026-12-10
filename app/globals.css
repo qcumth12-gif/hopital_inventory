@@ -471,3 +471,4 @@ span.stock-photo { color: var(--muted); opacity: .6; cursor: inherit; }
 .barcode-or { margin: 10px 0 6px; font-size: 12px; color: var(--muted); }
 .barcode-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 18px; padding: 12px 14px; border: 1px solid #fcd9a8; border-radius: 12px; background: #fffaf2; color: #92400e; font-weight: 600; }
 .barcode-banner span { display: inline-flex; align-items: center; gap: 8px; }
+.barcode-legacy { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #fffaf2; border: 1px solid #fcd9a8; font-size: 12px; color: #92400e; }

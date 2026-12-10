@@ -3,7 +3,7 @@ import { vi } from "vitest";
 import { BarcodeSection, MissingBarcodes } from "@/components/BarcodeSection";
 
 const product = { productId: "a", productName: "สบู่", baseUnit: "ชิ้น" };
-const handlers = () => ({ onGenerate: vi.fn(), onRegister: vi.fn(), onScan: vi.fn(), onDownload: vi.fn() });
+const handlers = () => ({ onGenerate: vi.fn(), onRegister: vi.fn(), onScan: vi.fn(), onDownload: vi.fn(), onRenew: vi.fn() });
 
 describe("BarcodeSection", () => {
   it("offers to generate or bind when the product has no barcode", () => {
@@ -44,5 +44,18 @@ describe("MissingBarcodes", () => {
   it("renders nothing when every product has a barcode", () => {
     const { container } = render(<MissingBarcodes products={[{ ...product, barcode: "X" }]} busy={false} onGenerateAll={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("BarcodeSection with an old long code", () => {
+  it("offers to switch to a 13-digit code", () => {
+    const h = handlers();
+    render(<BarcodeSection product={{ ...product, barcode: "MTH-FE972507992E423E82D8F0F1E5BCFA00" }} busy={false} scanned="" onScannedChange={vi.fn()} {...h} />);
+    fireEvent.click(screen.getByRole("button", { name: /เปลี่ยนเป็นเลข 13 หลัก/ }));
+    expect(h.onRenew).toHaveBeenCalledWith("");
+  });
+  it("does not offer it for a manufacturer code", () => {
+    render(<BarcodeSection product={{ ...product, barcode: "8851234567890" }} busy={false} scanned="" onScannedChange={vi.fn()} {...handlers()} />);
+    expect(screen.queryByRole("button", { name: /เปลี่ยนเป็นเลข 13 หลัก/ })).toBeNull();
   });
 });

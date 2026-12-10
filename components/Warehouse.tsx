@@ -12,6 +12,7 @@ import { Dashboard, DashboardSkeleton, type DailyMovement, type RecentMovement }
 import { stockState, type StockState } from "@/lib/stock-status";
 import { loginUrl } from "@/lib/login-guard";
 import { barcodePlan, labelTitle } from "@/lib/barcode-label";
+import { isEan13 } from "@/lib/ean13";
 import { StockTable } from "./StockTable";
 import { PhotoViewer } from "./PhotoViewer";
 import { ProductPicker } from "./ProductPicker";
@@ -109,7 +110,11 @@ async function callWarehouse<T>(action: string, fields: Record<string, unknown> 
 async function makeLabel(barcode: string, product: Product, title = product.productName) {
   const { default: bwip } = await import("bwip-js/browser");
   const bars = document.createElement("canvas");
-  bwip.toCanvas(bars, { bcid: "code128", text: barcode, scale: 3, height: 18, padding: 12 });
+  // 13-digit codes print as EAN-13 with the digits under the bars; anything else as Code 128.
+  const ean = isEan13(barcode);
+  bwip.toCanvas(bars, ean
+    ? { bcid: "ean13", text: barcode, scale: 3, height: 18, padding: 12, includetext: true, textsize: 12 }
+    : { bcid: "code128", text: barcode, scale: 3, height: 18, padding: 12 });
   const label = document.createElement("canvas");
   label.width = Math.max(480, bars.width);
   label.height = bars.height + 92;
@@ -123,7 +128,7 @@ async function makeLabel(barcode: string, product: Product, title = product.prod
   ctx.fillText(title, label.width / 2, 30, label.width - 32);
   ctx.drawImage(bars, (label.width - bars.width) / 2, 38);
   ctx.font = "16px sans-serif";
-  ctx.fillText(`${product.sku} · ${barcode}`, label.width / 2, label.height - 19, label.width - 32);
+  ctx.fillText(ean ? product.sku : `${product.sku} · ${barcode}`, label.width / 2, label.height - 19, label.width - 32);
   return label.toDataURL("image/png");
 }
 
@@ -377,16 +382,16 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   }
 
   /** Gives the product a barcode if it has none, draws its label and stores the PNG. */
-  async function createLabel(product: Product, customName: string) {
-    const { barcode } = await callWarehouse<{ barcode: string }>("allocateBarcode", { productId: product.productId });
+  async function createLabel(product: Product, customName: string, renew = false) {
+    const { barcode } = await callWarehouse<{ barcode: string }>("allocateBarcode", { productId: product.productId, renew });
     const title = labelTitle(customName, product.productName);
     const url = await makeLabel(barcode, product, title);
     await callWarehouse("attachBarcodePng", { productId: product.productId, barcode, pngBase64: url.split(",")[1] });
     return { barcode, title, url };
   }
 
-  async function saveLabel(product: Product, customName: string) {
-    const { barcode, title, url } = await createLabel(product, customName);
+  async function saveLabel(product: Product, customName: string, renew = false) {
+    const { barcode, title, url } = await createLabel(product, customName, renew);
     setPreview({ url, name: title, download: `${barcode}.png` });
     setNotice(`ป้ายบาร์โค้ด ${barcode} พร้อมแล้ว กด "ดาวน์โหลด PNG" เพื่อนำไปพิมพ์`);
   }
@@ -732,6 +737,11 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
               })}
               onGenerate={(name) => void run(async () => { await saveLabel(product, name); await reload(); })}
               onDownload={(name) => void run(() => saveLabel(product, name))}
+              onRenew={(name) => {
+                if (window.confirm(`เปลี่ยนบาร์โค้ดของ ${product.productName} เป็นเลข 13 หลัก? ป้ายเก่าที่ปริ้นไว้จะสแกนไม่ได้`)) {
+                  void run(async () => { await saveLabel(product, name, true); await reload(); });
+                }
+              }}
             />
             <footer className="product-card-danger">
               <span>{product.quantity !== 0 ? `ปิดใช้งานได้เมื่อคงเหลือเป็น 0 (ตอนนี้ ${product.quantity} ${product.baseUnit})` : "สินค้านี้ไม่มีคงเหลือ ปิดใช้งานได้"}</span>

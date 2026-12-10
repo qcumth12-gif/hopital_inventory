@@ -2,6 +2,7 @@
 
 import { Barcode, Download, ScanLine, Sparkles } from "lucide-react";
 import { useState } from "react";
+import { isLegacyGeneratedBarcode } from "@/lib/ean13";
 
 type Item = { productId: string; productName: string; baseUnit: string; barcode?: string };
 
@@ -15,10 +16,12 @@ type Props = {
   onRegister(barcode: string): void;
   onScan(): void;
   onDownload(labelName: string): void;
+  /** Swap an old long generated code for a 13-digit one. */
+  onRenew(labelName: string): void;
 };
 
 /** A product's barcode: bind the one on the box, or generate one; then print its label. */
-export function BarcodeSection({ product, busy, scanned, onScannedChange, onGenerate, onRegister, onScan, onDownload }: Props) {
+export function BarcodeSection({ product, busy, scanned, onScannedChange, onGenerate, onRegister, onScan, onDownload, onRenew }: Props) {
   const [labelName, setLabelName] = useState("");
   const nameField = (
     <label>ชื่อบนป้าย<input value={labelName} maxLength={120} placeholder={product.productName} onChange={(e) => setLabelName(e.target.value)} /></label>
@@ -35,6 +38,14 @@ export function BarcodeSection({ product, busy, scanned, onScannedChange, onGene
             <Download size={16} aria-hidden="true" /> ดาวน์โหลดป้าย PNG
           </button>
         </div>
+        {isLegacyGeneratedBarcode(product.barcode) && (
+          <div className="barcode-legacy">
+            <span>รหัสนี้เป็นแบบเก่าที่ยาวเกินไป ป้ายที่ปริ้นไว้แล้วจะใช้ไม่ได้หลังเปลี่ยน</span>
+            <button type="button" className="button primary" disabled={busy} onClick={() => onRenew(labelName)}>
+              <Sparkles size={16} aria-hidden="true" /> เปลี่ยนเป็นเลข 13 หลัก
+            </button>
+          </div>
+        )}
       </section>
     );
   }

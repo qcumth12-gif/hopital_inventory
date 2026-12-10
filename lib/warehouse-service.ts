@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
+import { isLegacyGeneratedBarcode, newInternalEan13 } from "./ean13";
 import { canPerform } from "./permissions";
 import { summarizeMovements } from "./movement-summary";
 import { bangkokDay } from "./thai-date";
@@ -359,12 +360,21 @@ async function barcodeAction(db: SupabaseClient, body: Body): Promise<Result> {
       record = check(inserted);
     }
   }
+  // Replace an old long generated code with a 13-digit one. Manufacturer codes are never replaced.
+  if (body.action === "allocateBarcode" && body.renew === true && record && isLegacyGeneratedBarcode(record.barcode)) {
+    if (record.file_path) await db.storage.from(BARCODE_BUCKET).remove([record.file_path]);
+    check(await db.from("barcodes").delete().eq("product_id", product.product_id).eq("barcode", record.barcode));
+    record = null;
+  }
   if (body.action === "allocateBarcode" && !record) {
-    const barcode = "MTH-" + randomUUID().replace(/-/g, "").toUpperCase();
-    // If another request allocated one at the same moment, keep theirs.
-    check(await db.from("barcodes").upsert({ barcode, product_id: product.product_id, file_path: null },
-      { onConflict: "product_id", ignoreDuplicates: true }));
-    record = await findRecord();
+    for (let attempt = 0; attempt < 5 && !record; attempt++) {
+      const barcode = newInternalEan13(() => randomInt(10));
+      const inserted = await db.from("barcodes").insert({ barcode, product_id: product.product_id, file_path: null });
+      // A clash is either this product getting a code from a parallel request (keep it)
+      // or another product already holding this number (try another).
+      if (inserted.error && !isUniqueViolation(inserted.error)) check(inserted);
+      record = await findRecord();
+    }
   }
   if (!record) fail("BARCODE_NOT_FOUND");
 
