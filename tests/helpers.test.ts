@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { stockState, STOCK_LABEL } from "@/lib/stock-status";
+import { bangkokDay, formatThaiDate } from "@/lib/thai-date";
+import { summarizeMovements } from "@/lib/movement-summary";
+
+describe("stockState", () => {
+  it("applies the round 1 thresholds", () => {
+    expect(stockState({ quantity: 0, minStock: 0 })).toBe("low");
+    expect(stockState({ quantity: 5, minStock: 0 })).toBe("ok");
+    expect(stockState({ quantity: 9, minStock: 10 })).toBe("low");
+    expect(stockState({ quantity: 14, minStock: 10 })).toBe("near");
+    expect(stockState({ quantity: 15, minStock: 10 })).toBe("ok");
+    expect(STOCK_LABEL).toEqual({ ok: "ปกติ", near: "ใกล้หมด", low: "ต่ำกว่าขั้นต่ำ" });
+  });
+});
+
+describe("Thai dates", () => {
+  it("formats in the Buddhist calendar", () => {
+    expect(formatThaiDate(new Date("2026-12-10T05:00:00Z"))).toBe("วันพฤหัสบดีที่ 10 ธันวาคม 2569");
+  });
+  it("uses the Bangkok day", () => {
+    expect(bangkokDay(new Date("2026-11-30T17:30:00Z"))).toBe("2026-12-01");
+  });
+});
+
+describe("summarizeMovements", () => {
+  const now = new Date("2026-12-10T05:00:00Z");
+  it("buckets by Bangkok day and month", () => {
+    const result = summarizeMovements([{ created_at: "2026-11-30T16:30:00Z", type: "IN", quantity: 5 }], now, 30);
+    expect(result.monthIn).toBe(0);
+    expect(result.daily).toHaveLength(30);
+    expect(result.daily.at(-1)?.date).toBe("2026-12-10");
+    expect(result.daily.find((d) => d.date === "2026-11-30")?.in).toBe(5);
+  });
+  it("counts OUT and ignores ADJUST", () => {
+    const result = summarizeMovements([
+      { created_at: "2026-12-10T03:00:00Z", type: "OUT", quantity: 4 },
+      { created_at: "2026-12-10T03:00:00Z", type: "ADJUST", quantity: 9 },
+    ], now, 30);
+    expect(result.monthOut).toBe(4);
+    expect(result.monthIn).toBe(0);
+    expect(result.daily.at(-1)).toEqual({ date: "2026-12-10", in: 0, out: 4 });
+  });
+});
