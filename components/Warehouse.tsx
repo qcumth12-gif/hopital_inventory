@@ -327,9 +327,10 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       setEditing(undefined);
       setEditingProduct(undefined);
       setSelectedProductId("");
-      if (action === "withdrawStock" && selected && fields.productId === selected.productId &&
-          typeof result.transaction?.balanceAfter === "number") {
-        setSelected({ ...selected, quantity: result.transaction.balanceAfter });
+      // Scan page: once the item is withdrawn, go back to an empty scan form for the next one.
+      if (action === "withdrawStock" && mode === "scan") {
+        setSelected(undefined);
+        setScanInput("");
       }
       setNotice("บันทึกเรียบร้อย");
       const moved = products.find((p) => p.productId === fields.productId);
