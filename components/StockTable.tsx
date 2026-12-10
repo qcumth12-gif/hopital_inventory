@@ -18,8 +18,8 @@ type Props = {
   /** Opens the camera; resolves with the scanned code, or undefined if closed. */
   onScanWithCamera?: () => Promise<string | undefined>;
   initialStatus?: StockState;
-  /** Admins get a shortcut to the add-product form. */
-  isAdmin?: boolean;
+  /** Shows a shortcut to the add-product form. */
+  canAddProduct?: boolean;
 };
 
 const number = new Intl.NumberFormat("th-TH");
@@ -27,7 +27,7 @@ const STATE_ICON = { ok: CircleCheck, near: CircleAlert, low: PackageX };
 
 const normalize = (text: string) => text.trim().toLowerCase();
 
-export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithCamera, initialStatus, isAdmin }: Props) {
+export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithCamera, initialStatus, canAddProduct }: Props) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState<StockState | "">(initialStatus ?? "");
@@ -83,7 +83,7 @@ export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithC
             <ScanLine size={17} aria-hidden="true" /> สแกน
           </button>
         )}
-        {isAdmin && (
+        {canAddProduct && (
           <Link href="/admin/products" className="button">
             <Plus size={17} aria-hidden="true" /> เพิ่มสินค้า
           </Link>

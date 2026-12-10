@@ -15,11 +15,11 @@ export const staffNav: NavItem[] = [
   { href: "/scan", label: "ค้นหาบาร์โค้ด", icon: ScanLine },
   { href: "/stock", label: "สต็อก", icon: Boxes },
   { href: "/checkout", label: "เบิกของ", icon: PackageMinus },
+  { href: "/admin/products", label: "จัดการสินค้า", icon: ClipboardList },
 ];
 
 export const adminNav: NavItem[] = [
   { href: "/admin", label: "ศูนย์ควบคุม", icon: ShieldCheck },
-  { href: "/admin/products", label: "จัดการสินค้า", icon: ClipboardList },
   { href: "/admin/receive", label: "รับเข้าคลัง", icon: PackageCheck },
   { href: "/admin/transactions", label: "ประวัติรับเข้า", icon: History },
   { href: "/admin/users", label: "จัดการผู้ใช้", icon: Users },

@@ -29,13 +29,14 @@ describe("AppShell", () => {
   it("hides the admin group until the user is known to be an admin", () => {
     render(<AppShell><div /></AppShell>);
     expect(screen.queryByText("ผู้ดูแลระบบ")).toBeNull();
-    expect(screen.queryByRole("link", { name: "จัดการสินค้า" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "จัดการผู้ใช้" })).toBeNull();
+    expect(screen.getByRole("link", { name: "จัดการสินค้า" })).toBeInTheDocument();
   });
 
   it("shows the admin group for an admin", async () => {
     localStorage.setItem("wh_profile", JSON.stringify({ displayName: "ก", role: "ADMIN" }));
     render(<AppShell><div /></AppShell>);
-    expect(await screen.findByRole("link", { name: "จัดการสินค้า" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "จัดการผู้ใช้" })).toBeInTheDocument();
   });
 
   it("gives staff a 4-button mobile bar ending in stock", () => {

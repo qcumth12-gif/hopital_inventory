@@ -303,7 +303,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     setPreview({ url: `data:${photo.mime};base64,${photo.data}`, name: product.productName });
   }
 
-  const adminMode = mode !== "overview" && mode !== "stock" && mode !== "scan" && mode !== "withdraw";
+  const adminMode = mode === "users" || mode === "receive" || mode === "transactions";
   const allowed = !!actor && (!adminMode || actor.role === "ADMIN");
   return <>
     {mode !== "overview" && <PageHeader title={titles[mode]} description="คลังเวชภัณฑ์ MAIN" />}
@@ -321,7 +321,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       {mode === "stock" && <StockTable
         products={productsLoaded ? products : undefined}
         initialStatus={initialStatus}
-        isAdmin={actor?.role === "ADMIN"}
+        canAddProduct
         onShowPhoto={(product) => void run(() => showPhoto(product as Product))}
         onLookupBarcode={async (barcode) => (await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item}
         onScanWithCamera={() => new Promise((resolve) => setScanTarget({ kind: "stockSearch", resolve }))}

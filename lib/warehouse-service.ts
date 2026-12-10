@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { canPerform } from "./permissions";
 import { summarizeMovements } from "./movement-summary";
 import { bangkokDay } from "./thai-date";
 import { createClient, type PostgrestError, type SupabaseClient } from "@supabase/supabase-js";
@@ -23,7 +24,6 @@ function fail(code: string): never {
 const PHOTO_BUCKET = "product-photos";
 const BARCODE_BUCKET = "barcode-labels";
 const MAX_INT = 2_147_483_647;
-const STAFF_ACTIONS = new Set(["getDashboard", "listProducts", "getCurrentUser", "lookupBarcode", "getProductPhoto", "withdrawStock"]);
 // Codes the database functions raise on purpose; anything else is an internal error.
 const DATABASE_CODES = new Set([
   "INVALID_QUANTITY", "REQUEST_CONFLICT", "PRODUCT_NOT_FOUND", "INSUFFICIENT_STOCK", "DUPLICATE_SKU",
@@ -171,7 +171,7 @@ export async function runWarehouseAction(
     fail("FORBIDDEN");
   }
   if (!actor.active) fail("PENDING_APPROVAL");
-  if (!STAFF_ACTIONS.has(String(body.action)) && actor.role !== "ADMIN") fail("FORBIDDEN");
+  if (!canPerform(actor.role, String(body.action))) fail("FORBIDDEN");
   // Every reply carries the signed-in user, so a page needs one request, not two.
   return { ...(await performAction(db, body, actor)), actor: publicUser(actor) };
 }
