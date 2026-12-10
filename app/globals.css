@@ -401,3 +401,32 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .success-check, .success-check-card { animation: none; }
   .success-check-circle, .success-check-tick { animation: none; stroke-dashoffset: 0; }
 }
+
+/* Multi-item withdraw list and summary */
+.withdraw-cart { display: grid; gap: 12px; }
+.withdraw-cart .product-picker { margin-bottom: 0; }
+.withdraw-cart-add { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.withdraw-cart-add label, .withdraw-cart-ref { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
+.withdraw-cart-add input, .withdraw-cart-ref input { min-height: 40px; border: 1px solid var(--line); border-radius: 9px; padding: 0 10px; font-size: 14px; background: var(--white); color: var(--ink); }
+.withdraw-cart-add input { width: 140px; }
+.withdraw-cart-title { margin: 8px 0 0; font-size: 15px; color: var(--navy); }
+.withdraw-cart-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.withdraw-cart-list li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); }
+.withdraw-cart-list li > div:first-child { display: grid; gap: 2px; }
+.withdraw-cart-list small { color: var(--muted); font-size: 12px; }
+.withdraw-cart-qty { display: flex; align-items: center; gap: 4px; }
+.withdraw-cart-qty button, .withdraw-cart-remove { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); color: var(--navy); cursor: pointer; }
+.withdraw-cart-qty button:disabled { opacity: .4; cursor: default; }
+.withdraw-cart-qty input { width: 56px; height: 30px; text-align: center; border: 1px solid var(--line); border-radius: 8px; }
+.withdraw-cart-qty span { font-size: 12px; color: var(--muted); margin-left: 4px; }
+.withdraw-cart-remove { color: #c2410c; }
+.withdraw-summary { position: relative; width: min(100%, 520px); max-height: 86vh; overflow-y: auto; background: var(--white); border-radius: 16px; padding: 20px; box-shadow: 0 20px 50px rgba(11, 37, 56, 0.35); cursor: default; }
+.withdraw-summary h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; color: var(--navy); }
+.withdraw-summary table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.withdraw-summary th, .withdraw-summary td { padding: 9px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+.withdraw-summary .num { text-align: right; white-space: nowrap; }
+.withdraw-summary-meta { color: var(--muted); font-size: 13px; }
+@media (max-width: 640px) {
+  .withdraw-cart-list li { grid-template-columns: 1fr auto; }
+  .withdraw-cart-qty { grid-column: 1 / -1; grid-row: 2; }
+}

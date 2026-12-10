@@ -16,6 +16,8 @@ import { StockTable } from "./StockTable";
 import { PhotoViewer } from "./PhotoViewer";
 import { ProductPicker } from "./ProductPicker";
 import { SuccessCheck, successMessage } from "./SuccessCheck";
+import { WithdrawCart } from "./WithdrawCart";
+import { withRequestIds, type CartItem } from "@/lib/withdraw-cart";
 
 type Product = {
   productId: string; sku: string; productName: string; category: string;
@@ -171,6 +173,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [photoTarget, setPhotoTarget] = useState<PhotoTarget>();
   const [preview, setPreview] = useState<{ url: string; name: string; download?: string }>();
   const selectedProduct = products.find((p) => p.productId === selectedProductId);
+  const [cart, setCart] = useState<CartItem[]>([]);
   const [success, setSuccess] = useState<{ message: string; detail?: string; key: number }>();
   const closeSuccess = useCallback(() => setSuccess(undefined), []);
   const celebrate = (action: string, detail?: string) => {
@@ -350,6 +353,35 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     setNotice(`สร้างป้ายบาร์โค้ด ${barcode} แล้ว กด "ดาวน์โหลด PNG" เพื่อนำไปพิมพ์`);
   }
 
+  /** Withdraws each line in turn; lines already done leave the list, so a retry only sends the rest. */
+  function confirmWithdraw(reference: string) {
+    prepareScanAudio();
+    void run(async () => {
+      let queue = withRequestIds(cart, () => crypto.randomUUID());
+      setCart(queue);
+      const done: CartItem[] = [];
+      try {
+        for (const item of queue) {
+          await callWarehouse("withdrawStock", {
+            productId: item.productId, quantity: item.quantity, reference, requestId: item.requestId,
+          });
+          done.push(item);
+          queue = queue.filter((line) => line !== item);
+          setCart(queue);
+        }
+      } catch (cause) {
+        if (done.length) setNotice(`เบิกสำเร็จแล้ว ${done.length} รายการ รายการที่เหลือยังอยู่ในรายการ กรุณาตรวจแล้วกดตกลงอีกครั้ง`);
+        throw cause;
+      } finally {
+        if (done.length) await reload();
+      }
+      setNotice(`เบิกของเรียบร้อย ${done.length} รายการ`);
+      celebrate("withdrawStock", done.length === 1
+        ? `${done[0].productName} × ${done[0].quantity} ${done[0].baseUnit}`
+        : `${done.length} รายการ`);
+    });
+  }
+
   async function showPhoto(product: Product) {
     if (product.photoUrl) return setPreview({ url: product.photoUrl, name: product.productName });
     const photo = await callWarehouse<{ mime: string; data: string }>("getProductPhoto", { productId: product.productId });
@@ -517,26 +549,17 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
           </form>
         )}
       </>}
-      {mode === "withdraw" && <form onSubmit={event => submit(event, "withdrawStock")}>
-        <div className="form-grid">
-          <label>สินค้า<select name="productId" required value={selectedProductId} onChange={e => setSelectedProductId(e.target.value)}>
-            <option value="" disabled>เลือกสินค้าที่ต้องการเบิก</option>
-            {products.map(p => (
-              <option key={p.productId} value={p.productId} disabled={p.quantity <= 0}>
-                {p.sku} · {p.productName} (คงเหลือ {p.quantity} {p.baseUnit})
-              </option>
-            ))}
-          </select></label>
-          <label>จำนวนที่เบิก<input type="number" name="quantity" min="1" step="1" required /></label>
-          <label>ผู้เบิก / แผนก / ผู้ป่วย<input name="reference" maxLength={160} placeholder="ไม่บังคับ" /></label>
-        </div>
-        <div className="toolbar">
-          <button className="button primary" disabled={busy || !products.some(p => p.quantity > 0)}>บันทึกเบิกของ</button>
-          <button type="button" className="button ghost" disabled={busy || !products.length} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "selectProduct" }); }}>
-            <Camera size={18} /> สแกนบาร์โค้ดเลือกสินค้า
-          </button>
-        </div>
-      </form>}
+      {mode === "withdraw" && <WithdrawCart
+        products={products}
+        cart={cart}
+        onCartChange={setCart}
+        selectedId={selectedProductId}
+        onSelect={setSelectedProductId}
+        onLookupBarcode={async (barcode) => (await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item}
+        onScan={() => { prepareScanAudio(); setScanTarget({ kind: "selectProduct" }); }}
+        busy={busy}
+        onConfirm={confirmWithdraw}
+      />}
       {mode === "users" && <>
         <form key={editing?.lineUserId ?? "new"} onSubmit={event => submit(event, editing ? "updateUser" : "createUser")}>
           <div className="form-grid">
