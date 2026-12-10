@@ -15,6 +15,7 @@ import { barcodePlan, labelTitle } from "@/lib/barcode-label";
 import { StockTable } from "./StockTable";
 import { PhotoViewer } from "./PhotoViewer";
 import { ProductPicker } from "./ProductPicker";
+import { SuccessCheck, successMessage } from "./SuccessCheck";
 
 type Product = {
   productId: string; sku: string; productName: string; category: string;
@@ -37,12 +38,22 @@ type PhotoTarget =
   | { kind: "product"; product: Product };
 
 function playScanTone(audio: AudioContext | null) {
+  playTone(audio, 1800, 0);
+}
+
+/** Two rising notes for a completed action. */
+function playSuccessTone(audio: AudioContext | null) {
+  playTone(audio, 880, 0);
+  playTone(audio, 1320, 0.12);
+}
+
+function playTone(audio: AudioContext | null, frequency: number, delay: number) {
   if (!audio || audio.state !== "running") return;
   const tone = audio.createOscillator();
   const volume = audio.createGain();
-  const start = audio.currentTime;
+  const start = audio.currentTime + delay;
 
-  tone.frequency.setValueAtTime(1800, start);
+  tone.frequency.setValueAtTime(frequency, start);
   volume.gain.setValueAtTime(0, start);
   volume.gain.linearRampToValueAtTime(0.12, start + 0.008);
   volume.gain.exponentialRampToValueAtTime(0.001, start + 0.105);
@@ -160,6 +171,14 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [photoTarget, setPhotoTarget] = useState<PhotoTarget>();
   const [preview, setPreview] = useState<{ url: string; name: string; download?: string }>();
   const selectedProduct = products.find((p) => p.productId === selectedProductId);
+  const [success, setSuccess] = useState<{ message: string; detail?: string; key: number }>();
+  const closeSuccess = useCallback(() => setSuccess(undefined), []);
+  const celebrate = (action: string, detail?: string) => {
+    const message = successMessage(action);
+    if (!message) return;
+    setSuccess({ message, detail, key: Date.now() });
+    playSuccessTone(scanAudio.current);
+  };
   const closePreview = useCallback(() => setPreview(undefined), []);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -230,6 +249,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
 
   function submit(event: FormEvent<HTMLFormElement>, action: string) {
     event.preventDefault();
+    prepareScanAudio();
     const form = event.currentTarget;
     const fields: Record<string, unknown> = Object.fromEntries(new FormData(form));
     for (const key of ["minStock", "quantity"]) if (key in fields) fields[key] = Number(fields[key]);
@@ -266,6 +286,8 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         setSelected({ ...selected, quantity: result.transaction.balanceAfter });
       }
       setNotice("บันทึกเรียบร้อย");
+      const moved = products.find((p) => p.productId === fields.productId);
+      celebrate(action, result.item?.productName ?? (moved ? `${moved.productName} × ${fields.quantity} ${moved.baseUnit}` : undefined));
       await reload();
     });
   }
@@ -291,7 +313,6 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       setPreview(undefined);
       setSelected(undefined);
       setSelected((await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item);
-      playScanTone(scanAudio.current);
     });
   }
 
@@ -299,6 +320,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     const target = scanTarget;
     setScanTarget(undefined);
     if (!target) return;
+    playScanTone(scanAudio.current);
     if (target.kind === "stockSearch") {
       target.resolve(code);
     } else if (target.kind === "lookup") {
@@ -308,7 +330,6 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       void run(async () => {
         const { item } = await callWarehouse<{ item: Product }>("lookupBarcode", { barcode: code });
         setSelectedProductId(item.productId);
-        playScanTone(scanAudio.current);
         setNotice(`เลือกสินค้า: ${item.productName}`);
       });
     } else if (target.kind === "newProductBarcode") {
@@ -356,7 +377,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         canAddProduct
         onShowPhoto={(product) => void run(() => showPhoto(product as Product))}
         onLookupBarcode={async (barcode) => (await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item}
-        onScanWithCamera={() => new Promise((resolve) => setScanTarget({ kind: "stockSearch", resolve }))}
+        onScanWithCamera={() => new Promise((resolve) => { prepareScanAudio(); setScanTarget({ kind: "stockSearch", resolve }); })}
       />}
       {mode === "products" && <form key={editingProduct?.productId ?? "new"} onSubmit={event => submit(event, editingProduct ? "updateProduct" : "createProduct")}>
         {editingProduct && <input type="hidden" name="productId" value={editingProduct.productId} />}
@@ -416,6 +437,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         {(receiveCreateNew || !products.length) ? (
           <form onSubmit={event => {
             event.preventDefault();
+            prepareScanAudio();
             const form = event.currentTarget;
             const data = Object.fromEntries(new FormData(form));
             void run(async () => {
@@ -445,6 +467,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
               setNewBarcode("");
               setReceiveCreateNew(false);
               setNotice(`สร้างสินค้า ${item.productName} (${item.sku}) และรับเข้าเรียบร้อย`);
+              celebrate("receiveStock", `${item.productName} × ${Number(data.quantity)} ${item.baseUnit}`);
               await reload();
             });
           }}>
@@ -621,8 +644,11 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
               สร้างป้ายบาร์โค้ด PNG
             </button>
             <button className="button ghost" disabled={busy || product.quantity !== 0} onClick={() => {
+              prepareScanAudio();
               if (window.confirm(`ปิดใช้งานสินค้า ${product.productName}?`)) void run(async () => {
-                await callWarehouse("deleteProduct", { productId: product.productId }); await reload();
+                await callWarehouse("deleteProduct", { productId: product.productId });
+                celebrate("deleteProduct", product.productName);
+                await reload();
               });
             }}>ปิดใช้งานสินค้า</button>
           </>}
@@ -634,6 +660,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       if (scanTarget.kind === "stockSearch") scanTarget.resolve(undefined);
       setScanTarget(undefined);
     }} />}
+    {success && <SuccessCheck key={success.key} message={success.message} detail={success.detail} onDone={closeSuccess} />}
     {photoTarget && <PhotoCamera onCapture={handlePhotoCaptured} onClose={() => setPhotoTarget(undefined)} />}
   </>;
 }
