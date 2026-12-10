@@ -282,6 +282,11 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     queueMicrotask(load);
   }, [reload]);
 
+  /** Refreshes the lists without holding the loading overlay open. */
+  function refresh() {
+    void reload().catch(report);
+  }
+
   async function run(operation: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -330,7 +335,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       setNotice("บันทึกเรียบร้อย");
       const moved = products.find((p) => p.productId === fields.productId);
       celebrate(action, result.item?.productName ?? (moved ? `${moved.productName} × ${fields.quantity} ${moved.baseUnit}` : undefined));
-      await reload();
+      refresh();
     });
   }
 
@@ -408,7 +413,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       } finally {
         if (labels.length) {
           setPreview({ url: await makeSheet(labels), name: `ป้ายบาร์โค้ด ${labels.length} รายการ`, download: "barcode-labels.png" });
-          await reload();
+          refresh();
         }
       }
       setNotice(`สร้างบาร์โค้ดแล้ว ${labels.length} รายการ กด "ดาวน์โหลด PNG" เพื่อพิมพ์ทั้งแผ่น`);
@@ -435,7 +440,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         if (done.length) setNotice(`เบิกสำเร็จแล้ว ${done.length} รายการ รายการที่เหลือยังอยู่ในรายการ กรุณาตรวจแล้วกดตกลงอีกครั้ง`);
         throw cause;
       } finally {
-        if (done.length) await reload();
+        if (done.length) refresh();
       }
       setNotice(`เบิกของเรียบร้อย ${done.length} รายการ`);
       celebrate("withdrawStock", done.length === 1
@@ -475,7 +480,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
           if (window.confirm(`ลบสินค้า ${product.productName}?`)) void run(async () => {
             await callWarehouse("deleteProduct", { productId: product.productId });
             celebrate("deleteProduct", product.productName);
-            await reload();
+            refresh();
           });
         }}
         onShowPhoto={(product) => void run(() => showPhoto(product as Product))}
@@ -573,7 +578,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
               setReceiveCreateNew(false);
               setNotice(`สร้างสินค้า ${item.productName} (${item.sku}) และรับเข้าเรียบร้อย`);
               celebrate("receiveStock", `${item.productName} × ${Number(data.quantity)} ${item.baseUnit}`);
-              await reload();
+              refresh();
             });
           }}>
             <div className="form-grid">
@@ -652,7 +657,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
               <button className="button primary" disabled={busy} onClick={() => void run(async () => {
                 await callWarehouse("updateUser", { lineUserId: user.lineUserId, displayName: user.displayName, role: user.role });
                 setNotice(`อนุมัติผู้ใช้ ${user.displayName} แล้ว`);
-                await reload();
+                refresh();
               })}>อนุมัติใช้งาน</button>
               <button className="button ghost" onClick={() => setEditing(user)} disabled={busy}>แก้ไข</button>
             </div>
@@ -663,7 +668,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
           <div><button className="button ghost" onClick={() => setEditing(user)} disabled={busy}>แก้ไข</button>
             <button className="button ghost" disabled={busy} onClick={() => {
               if (window.confirm(`ปิดใช้งานบัญชี ${user.displayName}?`)) void run(async () => {
-                await callWarehouse("deleteUser", { lineUserId: user.lineUserId }); await reload();
+                await callWarehouse("deleteUser", { lineUserId: user.lineUserId }); refresh();
               });
             }}>ปิดใช้งาน</button></div>
         </div>)}
@@ -727,7 +732,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
                   event.currentTarget.value = "";
                   if (file) void run(async () => {
                     await callWarehouse("setProductPhoto", { productId: product.productId, jpeg: await resizePhoto(file) });
-                    setNotice("บันทึกรูปแล้ว"); await reload();
+                    setNotice("บันทึกรูปแล้ว"); refresh();
                   });
                 }} /></label>
               </>}
@@ -744,13 +749,13 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
                 await callWarehouse("registerBarcode", { productId: product.productId, barcode });
                 setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: "" }));
                 setNotice("ผูกบาร์โค้ดแล้ว");
-                await reload();
+                refresh();
               })}
-              onGenerate={(name) => void run(async () => { await saveLabel(product, name); await reload(); })}
+              onGenerate={(name) => void run(async () => { await saveLabel(product, name); refresh(); })}
               onDownload={(name) => void run(() => saveLabel(product, name))}
               onRenew={(name) => {
                 if (window.confirm(`เปลี่ยนบาร์โค้ดของ ${product.productName} เป็นเลข 13 หลัก? ป้ายเก่าที่ปริ้นไว้จะสแกนไม่ได้`)) {
-                  void run(async () => { await saveLabel(product, name, true); await reload(); });
+                  void run(async () => { await saveLabel(product, name, true); refresh(); });
                 }
               }}
             />
@@ -761,7 +766,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
                 if (window.confirm(`ปิดใช้งานสินค้า ${product.productName}?`)) void run(async () => {
                   await callWarehouse("deleteProduct", { productId: product.productId });
                   celebrate("deleteProduct", product.productName);
-                  await reload();
+                  refresh();
                 });
               }}>ปิดใช้งานสินค้า</button>
             </footer>
@@ -781,7 +786,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         await callWarehouse("updateProduct", changes);
         setEditingProduct(undefined);
         celebrate("updateProduct", changes.productName);
-        await reload();
+        refresh();
       }); }} />}
     <BusyOverlay busy={busy} />
     {success && <SuccessCheck key={success.key} message={success.message} detail={success.detail} onDone={closeSuccess} />}

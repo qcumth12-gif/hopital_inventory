@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { isLegacyGeneratedBarcode, newInternalEan13 } from "./ean13";
 import { canPerform } from "./permissions";
+import { createActorCache } from "./actor-cache";
 import { summarizeMovements } from "./movement-summary";
 import { bangkokDay } from "./thai-date";
 import { createClient, type PostgrestError, type SupabaseClient } from "@supabase/supabase-js";
@@ -150,14 +151,19 @@ async function activeProduct(db: SupabaseClient, productId: unknown): Promise<Pr
   return row;
 }
 
+// Active users only, for 30 s: a role change or deactivation reaches other server instances within that time.
+const actorCache = createActorCache<UserRow>(30_000);
+
 export async function runWarehouseAction(
   db: SupabaseClient,
   body: Body,
   verifiedLineUserId: string,
 ): Promise<Result> {
   const actorId = warehouseLineId(verifiedLineUserId);
-  const actor = check(await db.from("warehouse_users").select("line_user_id, display_name, role, active")
+  const cached = body.action === "getCurrentUser" ? undefined : actorCache.get(actorId);
+  const actor = cached ?? check(await db.from("warehouse_users").select("line_user_id, display_name, role, active")
     .eq("line_user_id", actorId).maybeSingle<UserRow>());
+  if (actor?.active) actorCache.set(actorId, actor);
   if (!actor) {
     if (body.action === "getCurrentUser") {
       // First visit: register as an inactive STAFF account waiting for an admin.
@@ -191,6 +197,7 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
     case "deleteUser": {
       const lineUserId = warehouseLineId(body.lineUserId);
       const deleting = body.action === "deleteUser";
+      actorCache.clear();
       const user = check(await db.rpc("warehouse_change_user", {
         p_action: body.action,
         p_line_user_id: lineUserId,
