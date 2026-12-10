@@ -31,3 +31,16 @@ export function recordLoginAttempt(storage: Pick<Storage, "getItem" | "setItem">
 }
 
 export const clearLoginAttempts = (storage: Pick<Storage, "removeItem">) => storage.removeItem(ATTEMPTS_KEY);
+
+const LOGGED_OUT_KEY = "wh_logged_out";
+
+/** Set when the user presses "ออกจากระบบ": the login page then waits for the button instead of signing back in. */
+export function markLoggedOut(storage: Pick<Storage, "setItem">) {
+  try { storage.setItem(LOGGED_OUT_KEY, "1"); } catch {}
+}
+export function isLoggedOut(storage: Pick<Storage, "getItem">) {
+  try { return storage.getItem(LOGGED_OUT_KEY) === "1"; } catch { return false; }
+}
+export function clearLoggedOut(storage: Pick<Storage, "removeItem">) {
+  try { storage.removeItem(LOGGED_OUT_KEY); } catch {}
+}

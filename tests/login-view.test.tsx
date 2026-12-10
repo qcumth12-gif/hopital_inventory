@@ -53,4 +53,14 @@ describe("LoginView", () => {
     fireEvent.click(screen.getByRole("button", { name: /เข้าสู่ระบบด้วย LINE/ }));
     expect(onSignIn).toHaveBeenCalledTimes(1);
   });
+
+  it("confirms a logout and stays on the page", () => {
+    const onSignIn = vi.fn();
+    render(<LoginView status="logged-out" lineUserId="" onSignIn={onSignIn} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("ออกจากระบบเรียบร้อยแล้ว");
+    expect(onSignIn).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /เข้าสู่ระบบด้วย LINE/ }));
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+  });
 });

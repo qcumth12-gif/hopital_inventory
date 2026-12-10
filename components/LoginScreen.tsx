@@ -3,7 +3,7 @@
 import Script from "next/script";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { clearLoginAttempts, recordLoginAttempt } from "@/lib/login-guard";
+import { clearLoggedOut, clearLoginAttempts, isLoggedOut, recordLoginAttempt } from "@/lib/login-guard";
 import { saveProfile } from "./layout/LineProfile";
 import { LoginView, type LoginStatus } from "./LoginView";
 
@@ -11,6 +11,8 @@ type Liff = {
   init(config: { liffId: string }): Promise<void>;
   isLoggedIn(): boolean;
   login(config?: { redirectUri?: string }): void;
+  logout(): void;
+  isInClient?: () => boolean;
   getIDToken(): string | null;
   getDecodedIDToken?: () => { name?: string; picture?: string } | null;
 };
@@ -35,6 +37,13 @@ export function LoginScreen() {
     try {
       setStatus("loading");
       await liff.init({ liffId });
+      if (interactive) clearLoggedOut(localStorage);
+      else if (isLoggedOut(localStorage)) {
+        // The user chose to log out: forget the LINE login too and wait for the button.
+        if (liff.isLoggedIn() && !liff.isInClient?.()) liff.logout();
+        window.history.replaceState(null, "", "/login");
+        return setStatus("logged-out");
+      }
       if (!liff.isLoggedIn()) {
         if (!interactive) return setStatus("signed-out");
         // Stop instead of looping forever if LINE keeps sending us back signed out.

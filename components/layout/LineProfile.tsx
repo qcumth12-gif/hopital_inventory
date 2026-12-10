@@ -4,6 +4,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { ChevronDown, LogOut } from "lucide-react";
 import { useEffect, useState } from "react";
+import { markLoggedOut } from "@/lib/login-guard";
 
 type Profile = { displayName: string; pictureUrl?: string; role?: string };
 
@@ -30,13 +31,14 @@ function loadProfile(): Profile | undefined {
 }
 
 export async function logout() {
+  markLoggedOut(localStorage);
   try {
     localStorage.removeItem(PROFILE_KEY);
   } catch {
     // ignore
   }
   await fetch("/api/session", { method: "DELETE" }).catch(() => {});
-  window.location.href = "/login";
+  window.location.href = "/login?logout=1";
 }
 
 export function LineProfile() {

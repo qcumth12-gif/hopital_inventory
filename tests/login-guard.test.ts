@@ -39,3 +39,24 @@ describe("recordLoginAttempt", () => {
     expect(recordLoginAttempt(store, 1_000)).toBe(true);
   });
 });
+
+import { clearLoggedOut, isLoggedOut, markLoggedOut } from "@/lib/login-guard";
+
+describe("logged-out flag", () => {
+  const store = () => {
+    const data = new Map<string, string>();
+    return {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    };
+  };
+  it("remembers a deliberate logout until the user signs in again", () => {
+    const s = store();
+    expect(isLoggedOut(s)).toBe(false);
+    markLoggedOut(s);
+    expect(isLoggedOut(s)).toBe(true);
+    clearLoggedOut(s);
+    expect(isLoggedOut(s)).toBe(false);
+  });
+});
