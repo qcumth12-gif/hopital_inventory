@@ -1,0 +1,135 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import {
+  Boxes, ClipboardList, History, LayoutDashboard, PackageCheck, PackageMinus, PanelLeftClose, PanelLeftOpen,
+  ScanLine, ShieldCheck, Users, type LucideIcon,
+} from "lucide-react";
+
+type NavItem = { href: string; label: string; icon: LucideIcon };
+
+export const staffNav: NavItem[] = [
+  { href: "/", label: "ภาพรวม", icon: LayoutDashboard },
+  { href: "/scan", label: "ค้นหาบาร์โค้ด", icon: ScanLine },
+  { href: "/stock", label: "สต็อก", icon: Boxes },
+  { href: "/checkout", label: "เบิกของ", icon: PackageMinus },
+];
+
+export const adminNav: NavItem[] = [
+  { href: "/admin", label: "ศูนย์ควบคุม", icon: ShieldCheck },
+  { href: "/admin/products", label: "จัดการสินค้า", icon: ClipboardList },
+  { href: "/admin/receive", label: "รับเข้าคลัง", icon: PackageCheck },
+  { href: "/admin/transactions", label: "ประวัติรับเข้า", icon: History },
+  { href: "/admin/users", label: "จัดการผู้ใช้", icon: Users },
+];
+
+/** Route → label, shared with the top bar breadcrumb. */
+export const NAV_LABELS: Record<string, string> = Object.fromEntries(
+  [...staffNav, ...adminNav, { href: "/admin/stock-count", label: "ตรวจนับสต็อก" }, { href: "/history", label: "ประวัติ" }]
+    .map(({ href, label }) => [href, label]),
+);
+
+function isActive(pathname: string, href: string) {
+  if (href === "/" || href === "/admin") return pathname === href;
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** Role from the profile the login page saved; undefined until known, so admin links never flash for staff. */
+export function useRole(): "ADMIN" | "STAFF" | undefined {
+  const [role, setRole] = useState<"ADMIN" | "STAFF">();
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("wh_profile") ?? "null");
+      if (saved?.role === "ADMIN" || saved?.role === "STAFF") queueMicrotask(() => setRole(saved.role));
+    } catch {
+      // ignore
+    }
+    function onUser(event: Event) {
+      const next = (event as CustomEvent<{ role?: string }>).detail?.role;
+      if (next === "ADMIN" || next === "STAFF") setRole(next);
+    }
+    window.addEventListener("warehouse-user-loaded", onUser);
+    return () => window.removeEventListener("warehouse-user-loaded", onUser);
+  }, []);
+  return role;
+}
+
+function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
+  const Icon = item.icon;
+  const active = isActive(pathname, item.href);
+  return (
+    <Link href={item.href} title={item.label} aria-current={active ? "page" : undefined} className={active ? "is-active" : undefined}>
+      <Icon size={19} aria-hidden="true" /><span className="nav-label">{item.label}</span>
+    </Link>
+  );
+}
+
+export function SideNav() {
+  const pathname = usePathname();
+  const role = useRole();
+  const [collapsed, setCollapsed] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("wh_sidebar") === "collapsed") queueMicrotask(() => setCollapsed(true));
+    } catch {
+      // ignore
+    }
+  }, []);
+  useEffect(() => {
+    document.documentElement.classList.toggle("sidebar-collapsed", collapsed);
+  }, [collapsed]);
+
+  function toggle() {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem("wh_sidebar", next ? "collapsed" : "open");
+    } catch {
+      // ignore
+    }
+  }
+
+  return (
+    <nav aria-label="เมนูหลัก" className="nav-stack">
+      <p className="nav-group">งานประจำวัน</p>
+      {staffNav.map((item) => <NavLink key={item.href} item={item} pathname={pathname} />)}
+      {role === "ADMIN" && <>
+        <p className="nav-group">ผู้ดูแลระบบ</p>
+        {adminNav.map((item) => <NavLink key={item.href} item={item} pathname={pathname} />)}
+      </>}
+      <button type="button" className="nav-collapse" onClick={toggle}
+        aria-label={collapsed ? "ขยายเมนู" : "ย่อเมนู"} aria-pressed={collapsed}>
+        {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+        <span className="nav-label">ย่อเมนู</span>
+      </button>
+    </nav>
+  );
+}
+
+export function MobileNav() {
+  const pathname = usePathname();
+  const role = useRole();
+  const items: NavItem[] = [
+    { href: "/", label: "ภาพรวม", icon: LayoutDashboard },
+    { href: "/scan", label: "สแกน", icon: ScanLine },
+    { href: "/checkout", label: "เบิก", icon: PackageMinus },
+    role === "ADMIN"
+      ? { href: "/admin/receive", label: "รับ", icon: PackageCheck }
+      : { href: "/stock", label: "สต็อก", icon: Boxes },
+  ];
+  return (
+    <nav className="mobile-nav" aria-label="เมนูมือถือ">
+      {items.map(({ href, label, icon: Icon }) => {
+        const active = isActive(pathname, href);
+        return (
+          <Link key={href} href={href} aria-current={active ? "page" : undefined} className={active ? "is-active" : undefined}>
+            <Icon size={21} aria-hidden="true" /><span>{label}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}

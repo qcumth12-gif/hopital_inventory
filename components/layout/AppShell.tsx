@@ -1,34 +1,9 @@
 import Image from "next/image";
 import { LineProfile } from "./LineProfile";
 import Link from "next/link";
-import {
-  Boxes,
-  ClipboardList,
-  History,
-  LayoutDashboard,
-  PackageCheck,
-  PackageMinus,
-  ScanLine,
-  ShieldCheck,
-  Users,
-} from "lucide-react";
+import { MobileNav, SideNav } from "./SideNav";
 import type { ReactNode } from "react";
 import { careName, hospitalName } from "@/lib/branding";
-
-const staffNav = [
-  { href: "/", label: "ภาพรวม", icon: LayoutDashboard },
-  { href: "/scan", label: "ค้นหาบาร์โค้ด", icon: ScanLine },
-  { href: "/stock", label: "สต็อก", icon: Boxes },
-  { href: "/checkout", label: "เบิกของ", icon: PackageMinus },
-];
-
-const adminNav = [
-  { href: "/admin", label: "ศูนย์ควบคุม", icon: ShieldCheck },
-  { href: "/admin/products", label: "สินค้า", icon: ClipboardList },
-  { href: "/admin/receive", label: "รับเข้าคลัง", icon: PackageCheck },
-  { href: "/admin/transactions", label: "ประวัติรับเข้า", icon: History },
-  { href: "/admin/users", label: "จัดการผู้ใช้", icon: Users },
-];
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
@@ -39,16 +14,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span><strong>{hospitalName}</strong><small>{careName}</small></span>
         </Link>
 
-        <nav aria-label="เมนูหลัก" className="nav-stack">
-          <p>งานประจำวัน</p>
-          {staffNav.map(({ href, label, icon: Icon }) => (
-            <Link key={href} href={href}><Icon size={19} />{label}</Link>
-          ))}
-          <p>ผู้ดูแลระบบ</p>
-          {adminNav.map(({ href, label, icon: Icon }) => (
-            <Link key={href} href={href}><Icon size={19} />{label}</Link>
-          ))}
-        </nav>
+        <SideNav />
 
       </aside>
 
@@ -63,11 +29,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main className="page-container">{children}</main>
       </div>
 
-      <nav className="mobile-nav" aria-label="เมนูมือถือ">
-        {staffNav.map(({ href, label, icon: Icon }) => (
-          <Link key={href} href={href}><Icon size={21} /><span>{label}</span></Link>
-        ))}
-      </nav>
+      <MobileNav />
     </div>
   );
 }
