@@ -565,6 +565,7 @@ span.stock-photo { color: var(--muted); opacity: .6; cursor: inherit; }
 .cropper-zoom { display: flex; align-items: center; gap: 10px; margin: 14px 4px 4px; color: var(--muted); }
 .cropper-zoom input { flex: 1; accent-color: var(--teal); }
 .cropper-actions { justify-content: space-between; margin: 12px 0 0; }
+.cropper-rotate { justify-content: center; gap: 8px; margin: 10px 0 0; }
 
 /* Small phones (≤650px): stock cards keep every field on screen; member rows stack */
 @media (max-width: 650px) {

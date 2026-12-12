@@ -533,5 +533,6 @@ async function photoAction(db: SupabaseClient, body: Body): Promise<Result> {
     // Best effort: an orphaned old photo only costs storage.
     await db.storage.from(PHOTO_BUCKET).remove([previous.file_path]);
   }
-  return {};
+  // A link to the new file, so the page shows the new photo and not the old one's link.
+  return { photoUrl: await photoUrlOf(db, product.product_id) };
 }

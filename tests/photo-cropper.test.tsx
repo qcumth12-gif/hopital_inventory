@@ -25,4 +25,20 @@ describe("PhotoCropper", () => {
     // portrait photo: full height of the frame, narrower than it
     expect(parseFloat(img.style.height)).toBeCloseTo(parseFloat(img.style.width) * 4 / 3);
   });
+
+  it("turns the photo a quarter turn so it can stand upright or lie flat", () => {
+    const ctx = { translate: vi.fn(), rotate: vi.fn(), drawImage: vi.fn() };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,ROTATED");
+    const { container } = render(<PhotoCropper src="data:image/jpeg;base64,AA" onDone={vi.fn()} onCancel={vi.fn()} />);
+    const img = container.querySelector(".cropper-frame img") as HTMLImageElement;
+    expect(screen.getByRole("button", { name: /หมุนขวา/ })).toBeDisabled();
+    Object.defineProperty(img, "naturalWidth", { value: 800, configurable: true });
+    Object.defineProperty(img, "naturalHeight", { value: 600, configurable: true });
+    fireEvent.load(img);
+    fireEvent.click(screen.getByRole("button", { name: /หมุนขวา/ }));
+    expect(ctx.rotate).toHaveBeenCalledWith(Math.PI / 2);
+    expect(img.getAttribute("src")).toBe("data:image/jpeg;base64,ROTATED");
+    vi.restoreAllMocks();
+  });
 });

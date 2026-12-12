@@ -392,9 +392,13 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       setNotice("ถ่ายรูปสินค้าแล้ว (จะบันทึกเมื่อกดสร้างสินค้า)");
     } else {
       void run(async () => {
-        await callWarehouse("setProductPhoto", { productId: target.product.productId, jpeg });
+        const { photoUrl } = await callWarehouse<{ photoUrl?: string }>("setProductPhoto", { productId: target.product.productId, jpeg });
+        // Show the photo just saved (the product's old link points at the replaced file), then reload the list.
+        const updated = { ...target.product, photoUrl };
+        setSelected((current) => current?.productId === updated.productId ? { ...current, photoUrl } : current);
         setNotice("บันทึกรูปแล้ว");
-        await showPhoto(target.product);
+        await showPhoto(updated);
+        refresh();
       });
     }
   }
@@ -799,7 +803,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     <BusyOverlay busy={busy} />
     {success && <SuccessCheck key={success.key} message={success.message} detail={success.detail} onDone={closeSuccess} />}
     {photoTarget && <PhotoCamera onCapture={handlePhotoCaptured} onClose={() => setPhotoTarget(undefined)} />}
-    {cropping && <PhotoCropper src={cropping.src}
+    {cropping && <PhotoCropper key={cropping.src} src={cropping.src}
       onDone={(jpeg) => applyPhoto(cropping.target, jpeg)}
       onCancel={() => { const { target } = cropping; setCropping(undefined); setPhotoTarget(target); }} />}
   </>;

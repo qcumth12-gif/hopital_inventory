@@ -31,3 +31,15 @@ describe("lookupBarcode", () => {
     expect(item.barcode).toBe("4550516621269");
   });
 });
+
+describe("setProductPhoto", () => {
+  it("returns a link to the new photo, not the replaced one", async () => {
+    const db = setup([{ product_id: "p1", file_path: "p1/old.jpg" }]);
+    const result = await runWarehouseAction(db.client as unknown as SupabaseClient,
+      { action: "setProductPhoto", productId: "p1", jpeg: "/9j/AAAA" }, ADMIN) as { photoUrl?: string };
+    expect(db.uploaded).toHaveLength(1);
+    expect(result.photoUrl).toBe(`https://signed/${db.uploaded[0]}`);
+    expect(result.photoUrl).not.toContain("old.jpg");
+    expect(db.removed).toContain("product-photos/p1/old.jpg");
+  });
+});

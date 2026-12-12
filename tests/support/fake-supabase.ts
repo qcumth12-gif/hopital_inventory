@@ -4,6 +4,7 @@ export type FakeOptions = { foreignKeys?: { table: string; column: string; refer
 
 export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions = {}) {
   const removed: string[] = [];
+  const uploaded: string[] = [];
   const fks = options.foreignKeys ?? [];
 
   function query(table: string) {
@@ -22,6 +23,11 @@ export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions
       update(p: Row) { op = "update"; patch = p; return b; },
       delete() { op = "delete"; return b; },
       insert(r: Row | Row[]) { op = "insert"; inserting = Array.isArray(r) ? r : [r]; return b; },
+      upsert(r: Row, o: { onConflict: string }) {
+        const old = rows().find((x) => x[o.onConflict] === r[o.onConflict]);
+        if (old) { op = "update"; patch = r; filters.push((x) => x === old); } else { op = "insert"; inserting = [r]; }
+        return b;
+      },
       maybeSingle() { single = "maybe"; return b; },
       single() { single = "one"; return b; },
       then(resolve: (v: { data: unknown; error: { code: string; message: string } | null }) => void) {
@@ -58,7 +64,7 @@ export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions
         return { data: match, error: null };
       }
       if (single === "one") return match.length ? { data: match[0], error: null } : { data: null, error: { code: "PGRST116", message: "none" } };
-      if (single === "maybe") return { data: match[0] ?? null, error: null };
+      if (single === "maybe") return { data: match[0] ? { ...match[0] } : null, error: null };
       return { data: match, error: null };
     }
     return b;
@@ -69,11 +75,13 @@ export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions
       from: query,
       storage: { from: (bucket: string) => ({
         remove: async (paths: string[]) => { removed.push(...paths.map((p) => `${bucket}/${p}`)); return { data: [], error: null }; },
+        upload: async (path: string) => { uploaded.push(`${bucket}/${path}`); return { data: { path }, error: null }; },
         createSignedUrl: async (path: string) => ({ data: { signedUrl: `https://signed/${bucket}/${path}` }, error: null }),
       }) },
       rpc: async () => ({ data: null, error: { code: "XX", message: "rpc not faked" } }),
     },
     tables,
     removed,
+    uploaded,
   };
 }
