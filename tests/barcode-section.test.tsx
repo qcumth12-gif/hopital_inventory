@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import { BarcodeSection, MissingBarcodes } from "@/components/BarcodeSection";
 
@@ -57,5 +57,20 @@ describe("BarcodeSection with an old long code", () => {
   it("does not offer it for a manufacturer code", () => {
     render(<BarcodeSection product={{ ...product, barcode: "8851234567890" }} busy={false} scanned="" onScannedChange={vi.fn()} {...handlers()} />);
     expect(screen.queryByRole("button", { name: /เปลี่ยนเป็นเลข 13 หลัก/ })).toBeNull();
+  });
+});
+
+describe("BarcodeSection with several barcodes", () => {
+  it("lists every barcode, adds another and removes one", () => {
+    const h = { ...handlers(), onRemove: vi.fn() };
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<BarcodeSection product={{ ...product, barcode: "111", barcodes: ["111", "222"] }} busy={false} scanned="333" onScannedChange={vi.fn()} {...h} />);
+    const list = screen.getByRole("list", { name: "บาร์โค้ดของสินค้านี้" });
+    expect(within(list).getAllByRole("listitem").map((li) => li.querySelector("code")?.textContent)).toEqual(["111", "222"]);
+    fireEvent.click(screen.getByRole("button", { name: /เพิ่ม$/ }));
+    expect(h.onRegister).toHaveBeenCalledWith("333", true);
+    fireEvent.click(screen.getByRole("button", { name: "ลบบาร์โค้ด 222" }));
+    expect(h.onRemove).toHaveBeenCalledWith("222");
+    vi.restoreAllMocks();
   });
 });

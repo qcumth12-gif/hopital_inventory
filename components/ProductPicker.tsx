@@ -4,7 +4,7 @@ import { ProductThumb } from "./ProductThumb";
 import { ScanLine, Search } from "lucide-react";
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 
-export type PickerProduct = { productId: string; sku: string; productName: string; baseUnit: string; quantity: number; photoUrl?: string; category?: string; barcode?: string };
+export type PickerProduct = { productId: string; sku: string; productName: string; baseUnit: string; quantity: number; photoUrl?: string; category?: string; barcode?: string; barcodes?: string[] };
 
 type Props = {
   products: PickerProduct[];
@@ -37,7 +37,7 @@ export function ProductPicker({ products, selectedId, onSelect, onLookupBarcode,
     const q = normalize(query);
     return products
       .filter((p) => !category || p.category === category)
-      .filter((p) => !q || normalize(p.productName).includes(q) || normalize(p.sku).includes(q) || normalize(p.barcode ?? "") === q)
+      .filter((p) => !q || normalize(p.productName).includes(q) || normalize(p.sku).includes(q) || [p.barcode, ...(p.barcodes ?? [])].some((code) => normalize(code ?? "") === q))
       .sort((a, b) => a.productName.localeCompare(b.productName, "th"));
   }, [products, query, category]);
 

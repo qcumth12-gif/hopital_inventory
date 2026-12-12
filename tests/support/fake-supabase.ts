@@ -1,6 +1,9 @@
 /** A tiny in-memory stand-in for the Supabase client: enough of from()/storage for warehouse-service tests. */
 type Row = Record<string, unknown>;
-export type FakeOptions = { foreignKeys?: { table: string; column: string; references: string; onDelete: "restrict" | "cascade" | "set null" }[] };
+export type FakeOptions = {
+  /** Before the 2026-12-12 SQL update a product may hold only one barcode. */
+  oneBarcodePerProduct?: boolean;
+  foreignKeys?: { table: string; column: string; references: string; onDelete: "restrict" | "cascade" | "set null" }[] };
 
 export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions = {}) {
   const removed: string[] = [];
@@ -38,7 +41,7 @@ export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions
       const match = rows().filter((r) => filters.every((f) => f(r)));
       if (op === "insert") {
         for (const r of inserting) {
-          if (table === "barcodes" && rows().some((x) => x.barcode === r.barcode || x.product_id === r.product_id)) {
+          if (table === "barcodes" && rows().some((x) => x.barcode === r.barcode || (options.oneBarcodePerProduct !== false && x.product_id === r.product_id))) {
             return { data: null, error: { code: "23505", message: "duplicate" } };
           }
           rows().push({ ...r });

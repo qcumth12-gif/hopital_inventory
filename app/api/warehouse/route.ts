@@ -6,7 +6,7 @@ const actions = new Set([
   "getCurrentUser", "getDashboard", "listProducts", "listTransactions", "listMonthMovements", "createProduct", "updateProduct", "deleteProduct",
   "receiveStock", "withdrawStock", "listUsers", "createUser", "updateUser", "deleteUser",
   "lookupBarcode", "allocateBarcode", "attachBarcodePng", "registerBarcode",
-  "setProductPhoto", "getProductPhoto",
+  "setProductPhoto", "getProductPhoto", "removeBarcode",
 ]);
 
 function reply(code: string, status: number) {

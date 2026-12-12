@@ -213,7 +213,8 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
         .eq("active", true).order("created_at").order("sku").range(from, to));
       const [photos, barcodes] = await Promise.all([photoUrls(db), barcodesByProduct(db)]);
       return { items: rows.map((row) => ({
-        ...publicProduct(row), photoUrl: photos.get(row.product_id), barcode: barcodes.get(row.product_id),
+        ...publicProduct(row), photoUrl: photos.get(row.product_id),
+        barcode: barcodes.get(row.product_id)?.[0], barcodes: barcodes.get(row.product_id) ?? [],
       })) };
     }
     case "getDashboard": {
@@ -317,6 +318,7 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
     case "allocateBarcode":
     case "registerBarcode":
     case "attachBarcodePng":
+    case "removeBarcode":
       return barcodeAction(db, body);
     case "setProductPhoto":
     case "getProductPhoto":
@@ -338,8 +340,8 @@ async function deleteProduct(db: SupabaseClient, productId: unknown): Promise<Re
   if (!product) fail("PRODUCT_NOT_FOUND");
   if (product.balance !== 0) fail("PRODUCT_HAS_STOCK");
 
-  const barcode = check(await db.from("barcodes").select("file_path").eq("product_id", productId)
-    .maybeSingle<{ file_path: string | null }>());
+  const labels = (check(await db.from("barcodes").select("file_path").eq("product_id", productId)) ?? [])
+    .map((row: { file_path: string | null }) => row.file_path).filter((path): path is string => !!path);
   const photo = check(await db.from("product_photos").select("file_path").eq("product_id", productId)
     .maybeSingle<{ file_path: string }>());
   check(await db.from("barcodes").delete().eq("product_id", productId));
@@ -355,7 +357,7 @@ async function deleteProduct(db: SupabaseClient, productId: unknown): Promise<Re
   }
 
   // Best effort: an orphaned file only costs storage.
-  if (barcode?.file_path) await db.storage.from(BARCODE_BUCKET).remove([barcode.file_path]);
+  if (labels.length) await db.storage.from(BARCODE_BUCKET).remove(labels);
   if (photo?.file_path) await db.storage.from(PHOTO_BUCKET).remove([photo.file_path]);
   return {};
 }
@@ -415,12 +417,39 @@ async function barcodeAction(db: SupabaseClient, body: Body): Promise<Result> {
   }
 
   const product = await activeProduct(db, body.productId);
-  const findRecord = async () => check(await db.from("barcodes").select("barcode, product_id, file_path")
-    .eq("product_id", product.product_id).maybeSingle<BarcodeRow>());
+  const allRecords = async () => check(await db.from("barcodes").select("barcode, product_id, file_path")
+    .eq("product_id", product.product_id)) as BarcodeRow[];
+  // A product may hold several barcodes; the main one (the label's) is the one with a label, else the first.
+  const findRecord = async () => mainBarcode(await allRecords());
   let record = await findRecord();
+
+  if (body.action === "removeBarcode") {
+    const barcode = typeof body.barcode === "string" ? cleanScannedCode(body.barcode) : "";
+    const target = (await allRecords()).find((row) => row.barcode === barcode);
+    if (!target) fail("BARCODE_NOT_FOUND");
+    check(await db.from("barcodes").delete().eq("product_id", product.product_id).eq("barcode", barcode));
+    if (target.file_path) await db.storage.from(BARCODE_BUCKET).remove([target.file_path]);
+    return { productId: product.product_id, barcodes: (await allRecords()).map((row) => row.barcode) };
+  }
 
   if (body.action === "registerBarcode") {
     const barcode = warehouseText(typeof body.barcode === "string" ? cleanScannedCode(body.barcode) : body.barcode, MAX_BARCODE_LENGTH);
+    // add: one more barcode for the same product (another pack size or maker).
+    if (record && body.add === true) {
+      const held = (await allRecords()).find((row) => row.barcode === barcode);
+      if (!held) {
+        const insert = () => db.from("barcodes").insert({ barcode, product_id: product.product_id, file_path: null });
+        let inserted = await insert();
+        if (isUniqueViolation(inserted.error) && await releaseIfHidden(db, barcode)) inserted = await insert();
+        if (isUniqueViolation(inserted.error)) {
+          const holder = check(await db.from("barcodes").select("product_id").eq("barcode", barcode).maybeSingle<{ product_id: string }>());
+          // No other holder: the database still allows only one barcode per product (2026-12-12 SQL not run).
+          fail(holder ? "BARCODE_ALREADY_ASSIGNED" : "ONE_BARCODE_ONLY");
+        }
+        check(inserted);
+      }
+      return { productId: product.product_id, barcode, barcodes: (await allRecords()).map((row) => row.barcode) };
+    }
     if (!(record && record.barcode === barcode)) {
       if (record) fail("BARCODE_ALREADY_ASSIGNED");
       const insert = () => db.from("barcodes").insert({ barcode, product_id: product.product_id, file_path: null })
@@ -462,7 +491,8 @@ async function barcodeAction(db: SupabaseClient, body: Body): Promise<Result> {
     });
     // An object already there is the same label from an earlier, interrupted attempt.
     if (upload.error && !/exists|duplicate/i.test(upload.error.message)) throw new Error("Storage upload failed");
-    check(await db.from("barcodes").update({ file_path: path }).eq("product_id", product.product_id).is("file_path", null));
+    check(await db.from("barcodes").update({ file_path: path }).eq("product_id", product.product_id)
+      .eq("barcode", record.barcode).is("file_path", null));
     record = { ...record, file_path: path };
   }
   return {
@@ -475,10 +505,22 @@ async function barcodeAction(db: SupabaseClient, body: Body): Promise<Result> {
 }
 
 /** Product id → its barcode. */
-async function barcodesByProduct(db: SupabaseClient): Promise<Map<string, string>> {
-  const rows = await selectAll<{ product_id: string; barcode: string }>((from, to) =>
-    db.from("barcodes").select("product_id, barcode").order("product_id").range(from, to));
-  return new Map(rows.map((row) => [row.product_id, row.barcode]));
+/** The main barcode among a product's: the one its label was made for, else the first. */
+function mainBarcode<T extends { barcode: string; file_path: string | null }>(rows: T[]): T | null {
+  const sorted = [...rows].sort((a, b) => a.barcode.localeCompare(b.barcode));
+  return sorted.find((row) => row.file_path) ?? sorted[0] ?? null;
+}
+
+/** Product id → its barcodes, main one first. */
+async function barcodesByProduct(db: SupabaseClient): Promise<Map<string, string[]>> {
+  const rows = await selectAll<{ product_id: string; barcode: string; file_path: string | null }>((from, to) =>
+    db.from("barcodes").select("product_id, barcode, file_path").order("product_id").range(from, to));
+  const groups = new Map<string, typeof rows>();
+  for (const row of rows) groups.set(row.product_id, [...(groups.get(row.product_id) ?? []), row]);
+  return new Map([...groups].map(([id, list]) => {
+    const main = mainBarcode(list)!;
+    return [id, [main.barcode, ...list.filter((row) => row !== main).map((row) => row.barcode).sort()]];
+  }));
 }
 
 /** A signed link to one product's photo, valid for an hour; undefined if it has none. */

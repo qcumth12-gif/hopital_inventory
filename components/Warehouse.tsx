@@ -23,6 +23,7 @@ import { MovementCart, WithdrawCart, type MovementKind } from "./WithdrawCart";
 import { ProductSummary } from "./ProductSummary";
 import { ProductEditDialog } from "./ProductEditDialog";
 import { ChoiceField } from "./ChoiceField";
+import { ProductThumb } from "./ProductThumb";
 import { choiceOptions, DEFAULT_CATEGORIES, DEFAULT_UNITS } from "@/lib/choice-options";
 import { BarcodeSection, MissingBarcodes } from "./BarcodeSection";
 import { TransactionHistory } from "./TransactionHistory";
@@ -35,7 +36,7 @@ import { withRequestIds, type CartItem } from "@/lib/withdraw-cart";
 
 type Product = {
   productId: string; sku: string; productName: string; category: string;
-  baseUnit: string; quantity: number; minStock: number; photoUrl?: string; barcode?: string;
+  baseUnit: string; quantity: number; minStock: number; photoUrl?: string; barcode?: string; barcodes?: string[];
 };
 type User = { lineUserId: string; displayName: string; role: "ADMIN" | "STAFF"; active: boolean };
 type Movement = HistoryRow;
@@ -101,6 +102,7 @@ const messages: Record<string, string> = {
   LAST_ADMIN_REQUIRED: "ต้องมีผู้ดูแลที่ใช้งานได้อย่างน้อยหนึ่งคน",
   BARCODE_NOT_FOUND: "ไม่พบสินค้าจากบาร์โค้ดนี้",
   BARCODE_ALREADY_ASSIGNED: "บาร์โค้ดหรือสินค้านี้มีการผูกแล้ว",
+  ONE_BARCODE_ONLY: "ฐานข้อมูลยังรับได้สินค้าละ 1 บาร์โค้ด: รัน SQL ไฟล์ 20261212000001_multiple_barcodes.sql ใน Supabase ก่อน",
   USER_ALREADY_EXISTS: "บัญชีนี้มีอยู่ในระบบแล้ว",
 };
 
@@ -217,6 +219,8 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [editingProduct, setEditingProduct] = useState<Product>();
   const [selectedProductId, setSelectedProductId] = useState("");
   const [newBarcode, setNewBarcode] = useState("");
+  // Only for products with no barcode on the box; off unless ticked, so a real barcode is never replaced.
+  const [generateNew, setGenerateNew] = useState(false);
   const [scanInput, setScanInput] = useState("");
   const [unknownBarcode, setUnknownBarcode] = useState("");
   const [registerBarcodes, setRegisterBarcodes] = useState<Record<string, string>>({});
@@ -233,7 +237,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const celebrate = (action: string, detail?: string) => {
     const message = successMessage(action);
     if (!message) return;
-    setSuccess({ message, detail, key: Date.now() });
+    setSuccess((prev) => ({ message, detail, key: (prev?.key ?? 0) + 1 }));
     playSuccessTone(scanAudio.current);
   };
   const closePreview = useCallback(() => setPreview(undefined), []);
@@ -359,7 +363,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
           requestId: ids.receiveId,
         });
       }
-      if (created) setNewBarcode("");
+      if (created) { setNewBarcode(""); setGenerateNew(false); }
       setPending(undefined);
       form.reset();
       setEditing(undefined);
@@ -401,7 +405,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         const updated = { ...target.product, photoUrl };
         setSelected((current) => current?.productId === updated.productId ? { ...current, photoUrl } : current);
         setNotice("บันทึกรูปแล้ว");
-        await showPhoto(updated);
+        if (!editingProduct) await showPhoto(updated); // the edit popup shows the new photo itself
         refresh();
       });
     }
@@ -546,6 +550,81 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  /** Photo controls of a product: view, retake, choose a file (`editable` hides the last two). */
+  function photoControls(product: Product, editable: boolean) {
+    return (
+      <section className="product-card-section">
+        <h4>รูปสินค้า</h4>
+        <div className="toolbar">
+          <button className="button ghost" type="button" disabled={busy} onClick={() => void run(() => showPhoto(product))}>ดูรูป</button>
+          {editable && <>
+            <button className="button ghost" type="button" disabled={busy} onClick={() => setPhotoTarget({ kind: "product", product })}>
+              <Camera size={18} /> ถ่ายรูปใหม่
+            </button>
+            <label className="button ghost">เลือกรูปจากเครื่อง<input className="sr-only" aria-label={`รูป ${product.productName}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void run(() => cropFile(file, { kind: "product", product }));
+            }} /></label>
+          </>}
+        </div>
+      </section>
+    );
+  }
+
+  /** The edit popup's photo: the current picture, retake or choose a file (saved at once). */
+  function editPhoto(product: Product) {
+    return (
+      <section className="product-card-section edit-photo">
+        <ProductThumb photoUrl={product.photoUrl} name={product.productName} size={96} />
+        <div>
+          <h4>รูปสินค้า</h4>
+          <div className="toolbar">
+            <button className="button ghost" type="button" disabled={busy} onClick={() => setPhotoTarget({ kind: "product", product })}>
+              <Camera size={18} /> ถ่ายรูปใหม่
+            </button>
+            <label className="button ghost">เลือกรูปจากเครื่อง<input className="sr-only" aria-label={`รูป ${product.productName}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void run(() => cropFile(file, { kind: "product", product }));
+            }} /></label>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  /** Barcode of a product: bind the one on the box, generate one, download its label. */
+  function barcodeControls(product: Product) {
+    return (
+      <BarcodeSection
+        product={product}
+        busy={busy}
+        scanned={registerBarcodes[product.productId] ?? ""}
+        onScannedChange={(value) => setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: value }))}
+        onScan={() => { prepareScanAudio(); setScanTarget({ kind: "registerProductBarcode", productId: product.productId }); }}
+        onRegister={(barcode, add) => void run(async () => {
+          await callWarehouse("registerBarcode", { productId: product.productId, barcode, add: add === true });
+          setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: "" }));
+          setNotice(add ? `เพิ่มบาร์โค้ด ${barcode} แล้ว` : "ผูกบาร์โค้ดแล้ว");
+          await reload();
+        })}
+        onRemove={(barcode) => void run(async () => {
+          await callWarehouse("removeBarcode", { productId: product.productId, barcode });
+          setNotice(`ลบบาร์โค้ด ${barcode} แล้ว`);
+          await reload();
+        })}
+        onGenerate={(name) => void run(async () => { await saveLabel(product, name); refresh(); })}
+        onDownload={(name) => void run(() => saveLabel(product, name))}
+        onRenew={(name) => {
+          if (window.confirm(`เปลี่ยนบาร์โค้ดของ ${product.productName} เป็นเลข 13 หลัก? ป้ายเก่าที่ปริ้นไว้จะสแกนไม่ได้`)) {
+            void run(async () => { await saveLabel(product, name, true); refresh(); });
+          }
+        }}
+      />
+    );
+  }
+
   async function showPhoto(product: Product) {
     if (product.photoUrl) return setPreview({ url: product.photoUrl, name: product.productName });
     const photo = await callWarehouse<{ mime: string; data: string }>("getProductPhoto", { productId: product.productId });
@@ -599,14 +678,15 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         {!editingProduct && <>
           <div className="form-grid">
             <label>บาร์โค้ด (ถ้ามี)<input value={newBarcode} onChange={e => setNewBarcode(e.target.value)} maxLength={MAX_BARCODE_LENGTH} placeholder="สแกนหรือพิมพ์เลขบาร์โค้ดบนกล่อง" /></label>
-            <label>ชื่อบนป้ายบาร์โค้ด<input name="labelName" maxLength={120} placeholder="เว้นว่างเพื่อใช้ชื่อสิ่งของ" /></label>
+            {!newBarcode.trim() && generateNew && <label>ชื่อบนป้ายบาร์โค้ด<input name="labelName" maxLength={120} placeholder="เว้นว่างเพื่อใช้ชื่อสิ่งของ" /></label>}
           </div>
+          {newBarcode.trim() && <p className="barcode-from-box"><ScanLine size={16} aria-hidden="true" /> ใช้บาร์โค้ดจากกล่องสินค้า: <code>{cleanScannedCode(newBarcode)}</code></p>}
           <div className="toolbar">
             <button type="button" className="button ghost" disabled={busy} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "newProductBarcode" }); }}>
               <ScanLine size={18} /> สแกนบาร์โค้ดด้วยกล้อง
             </button>
             {!newBarcode.trim() && <label className="check-option">
-              <input type="checkbox" name="generateBarcode" defaultChecked /> ไม่มีบาร์โค้ด: สร้างให้พร้อมป้าย PNG สำหรับพิมพ์
+              <input type="checkbox" name="generateBarcode" checked={generateNew} onChange={(e) => setGenerateNew(e.target.checked)} /> สินค้านี้ไม่มีบาร์โค้ดบนกล่อง: สร้างให้พร้อมป้าย PNG สำหรับพิมพ์
             </label>}
           </div>
           <div className="toolbar">
@@ -738,43 +818,9 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
               <button className="button primary" disabled={busy}>เบิกของชิ้นนี้</button>
             </form>
           </section>}
-          <section className="product-card-section">
-            <h4>รูปสินค้า</h4>
-            <div className="toolbar">
-              <button className="button ghost" type="button" disabled={busy} onClick={() => void run(() => showPhoto(product))}>ดูรูป</button>
-              {mode === "products" && <>
-                <button className="button ghost" type="button" disabled={busy} onClick={() => setPhotoTarget({ kind: "product", product })}>
-                  <Camera size={18} /> ถ่ายรูปใหม่
-                </button>
-                <label className="button ghost">เลือกรูปจากเครื่อง<input className="sr-only" aria-label={`รูป ${product.productName}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = "";
-                  if (file) void run(() => cropFile(file, { kind: "product", product }));
-                }} /></label>
-              </>}
-            </div>
-          </section>
+          {photoControls(product, mode === "products")}
           {mode === "products" && <>
-            <BarcodeSection
-              product={product}
-              busy={busy}
-              scanned={registerBarcodes[product.productId] ?? ""}
-              onScannedChange={(value) => setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: value }))}
-              onScan={() => { prepareScanAudio(); setScanTarget({ kind: "registerProductBarcode", productId: product.productId }); }}
-              onRegister={(barcode) => void run(async () => {
-                await callWarehouse("registerBarcode", { productId: product.productId, barcode });
-                setRegisterBarcodes((prev) => ({ ...prev, [product.productId]: "" }));
-                setNotice("ผูกบาร์โค้ดแล้ว");
-                refresh();
-              })}
-              onGenerate={(name) => void run(async () => { await saveLabel(product, name); refresh(); })}
-              onDownload={(name) => void run(() => saveLabel(product, name))}
-              onRenew={(name) => {
-                if (window.confirm(`เปลี่ยนบาร์โค้ดของ ${product.productName} เป็นเลข 13 หลัก? ป้ายเก่าที่ปริ้นไว้จะสแกนไม่ได้`)) {
-                  void run(async () => { await saveLabel(product, name, true); refresh(); });
-                }
-              }}
-            />
+            {barcodeControls(product)}
             <footer className="product-card-danger">
               <span>{product.quantity !== 0 ? `ปิดใช้งานได้เมื่อคงเหลือเป็น 0 (ตอนนี้ ${product.quantity} ${product.baseUnit})` : "สินค้านี้ไม่มีคงเหลือ ปิดใช้งานได้"}</span>
               <button className="button danger" type="button" disabled={busy || product.quantity !== 0} onClick={() => {
@@ -797,6 +843,8 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       setScanTarget(undefined);
     }} />}
     {mode === "stock" && editingProduct && <ProductEditDialog product={editingProduct} busy={busy} categoryOptions={categoryOptions} unitOptions={unitOptions}
+      photo={editPhoto(products.find((p) => p.productId === editingProduct.productId) ?? editingProduct)}
+      barcode={barcodeControls(products.find((p) => p.productId === editingProduct.productId) ?? editingProduct)}
       onClose={() => setEditingProduct(undefined)}
       onSave={(changes) => { prepareScanAudio(); void run(async () => {
         await callWarehouse("updateProduct", changes);
