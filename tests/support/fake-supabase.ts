@@ -1,0 +1,76 @@
+/** A tiny in-memory stand-in for the Supabase client: enough of from()/storage for warehouse-service tests. */
+type Row = Record<string, unknown>;
+export type FakeOptions = { foreignKeys?: { table: string; column: string; references: string; onDelete: "restrict" | "cascade" | "set null" }[] };
+
+export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions = {}) {
+  const removed: string[] = [];
+  const fks = options.foreignKeys ?? [];
+
+  function query(table: string) {
+    const filters: ((r: Row) => boolean)[] = [];
+    let op: "select" | "update" | "delete" | "insert" = "select";
+    let patch: Row = {};
+    let inserting: Row[] = [];
+    let single: "one" | "maybe" | null = null;
+    const rows = () => (tables[table] ??= []);
+    const b = {
+      select() { return b; },
+      eq(c: string, v: unknown) { filters.push((r) => r[c] === v); return b; },
+      is(c: string, v: unknown) { filters.push((r) => (r[c] ?? null) === v); return b; },
+      lt(c: string, v: string) { filters.push((r) => String(r[c]) < v); return b; },
+      order() { return b; }, range() { return b; }, limit() { return b; },
+      update(p: Row) { op = "update"; patch = p; return b; },
+      delete() { op = "delete"; return b; },
+      insert(r: Row | Row[]) { op = "insert"; inserting = Array.isArray(r) ? r : [r]; return b; },
+      maybeSingle() { single = "maybe"; return b; },
+      single() { single = "one"; return b; },
+      then(resolve: (v: { data: unknown; error: { code: string; message: string } | null }) => void) {
+        resolve(run());
+      },
+    };
+    function run() {
+      const match = rows().filter((r) => filters.every((f) => f(r)));
+      if (op === "insert") {
+        for (const r of inserting) {
+          if (table === "barcodes" && rows().some((x) => x.barcode === r.barcode || x.product_id === r.product_id)) {
+            return { data: null, error: { code: "23505", message: "duplicate" } };
+          }
+          rows().push({ ...r });
+        }
+        return { data: single ? inserting[0] : inserting, error: null };
+      }
+      if (op === "update") { match.forEach((r) => Object.assign(r, patch)); return { data: match, error: null }; }
+      if (op === "delete") {
+        for (const r of match) {
+          for (const fk of fks.filter((f) => f.references === table)) {
+            const children = (tables[fk.table] ?? []).filter((c) => c[fk.column] === r.product_id);
+            if (children.length && fk.onDelete === "restrict") return { data: null, error: { code: "23503", message: "fk" } };
+          }
+        }
+        for (const r of match) {
+          for (const fk of fks.filter((f) => f.references === table)) {
+            const list = tables[fk.table] ?? [];
+            if (fk.onDelete === "cascade") tables[fk.table] = list.filter((c) => c[fk.column] !== r.product_id);
+            if (fk.onDelete === "set null") list.forEach((c) => { if (c[fk.column] === r.product_id) c[fk.column] = null; });
+          }
+        }
+        tables[table] = rows().filter((r) => !match.includes(r));
+        return { data: match, error: null };
+      }
+      if (single === "one") return match.length ? { data: match[0], error: null } : { data: null, error: { code: "PGRST116", message: "none" } };
+      if (single === "maybe") return { data: match[0] ?? null, error: null };
+      return { data: match, error: null };
+    }
+    return b;
+  }
+
+  return {
+    client: {
+      from: query,
+      storage: { from: (bucket: string) => ({ remove: async (paths: string[]) => { removed.push(...paths.map((p) => `${bucket}/${p}`)); return { data: [], error: null }; } }) },
+      rpc: async () => ({ data: null, error: { code: "XX", message: "rpc not faked" } }),
+    },
+    tables,
+    removed,
+  };
+}

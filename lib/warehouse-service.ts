@@ -275,6 +275,7 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
         baseUnit: warehouseText(body.baseUnit, 50),
         minStock: warehouseInteger(body.minStock, 0),
       };
+      if (sku) await freeHiddenSku(db, sku);
       const item = check(await db.rpc("warehouse_create_product", {
         p_request_id: warehouseText(body.requestId, 100),
         p_sku: sku,
@@ -295,6 +296,7 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
         base_unit: warehouseText(body.baseUnit, 50),
         min_stock: warehouseInteger(body.minStock, 0),
       };
+      await freeHiddenSku(db, changes.sku);
       const result = await db.from("products").update(changes)
         .eq("product_id", productId).eq("active", true).select(PRODUCT_COLUMNS).maybeSingle<ProductRow>();
       if (isUniqueViolation(result.error)) fail("DUPLICATE_SKU");
@@ -321,17 +323,8 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
       }));
       return { transaction };
     }
-    case "deleteProduct": {
-      if (typeof body.productId !== "string" || !body.productId) fail("PRODUCT_NOT_FOUND");
-      // The balance check and the update are one statement, so a receipt cannot slip in between.
-      const updated = check(await db.from("products").update({ active: false })
-        .eq("product_id", body.productId).eq("balance", 0).select("product_id"));
-      if (!updated?.length) {
-        const exists = check(await db.from("products").select("product_id").eq("product_id", body.productId).maybeSingle());
-        fail(exists ? "PRODUCT_HAS_STOCK" : "PRODUCT_NOT_FOUND");
-      }
-      return {};
-    }
+    case "deleteProduct":
+      return deleteProduct(db, body.productId);
     case "lookupBarcode":
     case "allocateBarcode":
     case "registerBarcode":
@@ -343,6 +336,58 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
     default:
       fail("UNKNOWN_ACTION");
   }
+}
+
+/**
+ * Deletes a product with no stock: its barcode, photo and their files go too, so the barcode and SKU
+ * can be used again. History keeps the product's name. Before the 2026-12-12 SQL update the database
+ * refuses to delete a product that has history; it is then hidden instead, with its SKU renamed.
+ */
+async function deleteProduct(db: SupabaseClient, productId: unknown): Promise<Result> {
+  if (typeof productId !== "string" || !productId) fail("PRODUCT_NOT_FOUND");
+  const product = check(await db.from("products").select("product_id, sku, balance")
+    .eq("product_id", productId).maybeSingle<{ product_id: string; sku: string; balance: number }>());
+  if (!product) fail("PRODUCT_NOT_FOUND");
+  if (product.balance !== 0) fail("PRODUCT_HAS_STOCK");
+
+  const barcode = check(await db.from("barcodes").select("file_path").eq("product_id", productId)
+    .maybeSingle<{ file_path: string | null }>());
+  const photo = check(await db.from("product_photos").select("file_path").eq("product_id", productId)
+    .maybeSingle<{ file_path: string }>());
+  check(await db.from("barcodes").delete().eq("product_id", productId));
+  check(await db.from("product_photos").delete().eq("product_id", productId));
+
+  // The balance filter keeps a receipt that lands meanwhile from being lost.
+  const removed = await db.from("products").delete().eq("product_id", productId).eq("balance", 0).select("product_id");
+  if (removed.error?.code === "23503") {
+    check(await db.from("products").update({ active: false, sku: `${product.sku}-DEL-${productId.slice(0, 8)}` })
+      .eq("product_id", productId).eq("balance", 0).select("product_id"));
+  } else {
+    check(removed);
+  }
+
+  // Best effort: an orphaned file only costs storage.
+  if (barcode?.file_path) await db.storage.from(BARCODE_BUCKET).remove([barcode.file_path]);
+  if (photo?.file_path) await db.storage.from(PHOTO_BUCKET).remove([photo.file_path]);
+  return {};
+}
+
+/** Renames the SKU of a deleted (hidden) product so the code can be used again. */
+async function freeHiddenSku(db: SupabaseClient, sku: string) {
+  check(await db.from("products").update({ sku: `${sku}-DEL-${randomUUID().slice(0, 8)}` })
+    .eq("sku", sku).eq("active", false).select("product_id"));
+}
+
+/** A barcode still held by a deleted (hidden) product is released so it can be used again. */
+async function releaseIfHidden(db: SupabaseClient, barcode: string): Promise<boolean> {
+  const holder = check(await db.from("barcodes").select("product_id").eq("barcode", barcode)
+    .maybeSingle<{ product_id: string }>());
+  if (!holder) return false;
+  const owner = check(await db.from("products").select("active").eq("product_id", holder.product_id)
+    .maybeSingle<{ active: boolean }>());
+  if (owner?.active) return false;
+  check(await db.from("barcodes").delete().eq("barcode", barcode).eq("product_id", holder.product_id));
+  return true;
 }
 
 async function barcodeAction(db: SupabaseClient, body: Body): Promise<Result> {
@@ -365,8 +410,10 @@ async function barcodeAction(db: SupabaseClient, body: Body): Promise<Result> {
     const barcode = warehouseText(body.barcode, 100);
     if (!(record && record.barcode === barcode)) {
       if (record) fail("BARCODE_ALREADY_ASSIGNED");
-      const inserted = await db.from("barcodes").insert({ barcode, product_id: product.product_id, file_path: null })
+      const insert = () => db.from("barcodes").insert({ barcode, product_id: product.product_id, file_path: null })
         .select("barcode, product_id, file_path").single<BarcodeRow>();
+      let inserted = await insert();
+      if (isUniqueViolation(inserted.error) && await releaseIfHidden(db, barcode)) inserted = await insert();
       if (isUniqueViolation(inserted.error)) fail("BARCODE_ALREADY_ASSIGNED");
       record = check(inserted);
     }
