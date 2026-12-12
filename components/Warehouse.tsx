@@ -15,6 +15,7 @@ import { loginUrl } from "@/lib/login-guard";
 import { barcodePlan, labelTitle } from "@/lib/barcode-label";
 import { isEan13 } from "@/lib/ean13";
 import { cleanScannedCode, MAX_BARCODE_LENGTH } from "@/lib/scanned-code";
+import { saveFile } from "@/lib/save-file";
 import { StockTable } from "./StockTable";
 import { PhotoViewer } from "./PhotoViewer";
 import { SuccessCheck, successMessage } from "./SuccessCheck";
@@ -465,9 +466,10 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   }
 
   async function saveLabel(product: Product, customName: string, renew = false) {
-    const { barcode, title, url } = await createLabel(product, customName, renew);
-    setPreview({ url, name: title, download: `${barcode}.png` });
-    setNotice(`ป้ายบาร์โค้ด ${barcode} พร้อมแล้ว กด "ดาวน์โหลด PNG" เพื่อนำไปพิมพ์`);
+    const { barcode, url } = await createLabel(product, customName, renew);
+    // Straight to the device: a preview would open behind the stock page's edit popup.
+    const saved = await saveFile(url, `${barcode}.png`);
+    setNotice(saved === "cancelled" ? `ยกเลิกการบันทึกป้าย ${barcode}` : `บันทึกป้ายบาร์โค้ด ${barcode} ลงเครื่องแล้ว`);
   }
 
   /** Barcodes for every product that lacks one, with all labels on one printable sheet. */
@@ -479,11 +481,11 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         for (const item of items) labels.push((await createLabel(item, "")).url);
       } finally {
         if (labels.length) {
-          setPreview({ url: await makeSheet(labels), name: `ป้ายบาร์โค้ด ${labels.length} รายการ`, download: "barcode-labels.png" });
+          await saveFile(await makeSheet(labels), "barcode-labels.png");
           refresh();
         }
       }
-      setNotice(`สร้างบาร์โค้ดแล้ว ${labels.length} รายการ กด "ดาวน์โหลด PNG" เพื่อพิมพ์ทั้งแผ่น`);
+      setNotice(`สร้างบาร์โค้ดแล้ว ${labels.length} รายการ บันทึกแผ่นป้ายลงเครื่องแล้ว`);
     });
   }
 

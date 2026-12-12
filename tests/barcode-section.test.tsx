@@ -27,7 +27,7 @@ describe("BarcodeSection", () => {
     expect(screen.getByText("MTH-ABC")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /สร้างบาร์โค้ดใหม่/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /ผูกรหัส/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /ดาวน์โหลดป้าย PNG/ }));
+    fireEvent.click(screen.getByRole("button", { name: /บันทึกป้าย PNG ลงเครื่อง/ }));
     expect(h.onDownload).toHaveBeenCalledWith("");
   });
 });

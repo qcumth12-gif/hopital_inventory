@@ -65,7 +65,7 @@ export function BarcodeSection({ product, busy, scanned, onScannedChange, onGene
         <div className="product-card-row">
           {nameField}
           <button type="button" className="button ghost" disabled={busy} onClick={() => onDownload(labelName)}>
-            <Download size={16} aria-hidden="true" /> ดาวน์โหลดป้าย PNG
+            <Download size={16} aria-hidden="true" /> บันทึกป้าย PNG ลงเครื่อง
           </button>
         </div>
         {isLegacyGeneratedBarcode(codes[0]) && (
