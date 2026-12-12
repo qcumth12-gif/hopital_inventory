@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { isLegacyGeneratedBarcode, newInternalEan13 } from "./ean13";
+import { cleanScannedCode, MAX_BARCODE_LENGTH } from "./scanned-code";
 import { canPerform } from "./permissions";
 import { createActorCache } from "./actor-cache";
 import { monthRange } from "./calendar";
@@ -403,13 +404,14 @@ async function releaseIfHidden(db: SupabaseClient, barcode: string): Promise<boo
 
 async function barcodeAction(db: SupabaseClient, body: Body): Promise<Result> {
   if (body.action === "lookupBarcode") {
-    if (typeof body.barcode !== "string" || !body.barcode) fail("BARCODE_NOT_FOUND");
-    const match = check(await db.from("barcodes").select("product_id").eq("barcode", body.barcode).maybeSingle<{ product_id: string }>());
+    const code = typeof body.barcode === "string" ? cleanScannedCode(body.barcode) : "";
+    if (!code) fail("BARCODE_NOT_FOUND");
+    const match = check(await db.from("barcodes").select("product_id").eq("barcode", code).maybeSingle<{ product_id: string }>());
     if (!match) fail("BARCODE_NOT_FOUND");
     const product = check(await db.from("products").select(PRODUCT_COLUMNS)
       .eq("product_id", match.product_id).eq("active", true).maybeSingle<ProductRow>());
     if (!product) fail("BARCODE_NOT_FOUND");
-    return { item: { ...publicProduct(product), photoUrl: await photoUrlOf(db, product.product_id), barcode: body.barcode } };
+    return { item: { ...publicProduct(product), photoUrl: await photoUrlOf(db, product.product_id), barcode: code } };
   }
 
   const product = await activeProduct(db, body.productId);
@@ -418,7 +420,7 @@ async function barcodeAction(db: SupabaseClient, body: Body): Promise<Result> {
   let record = await findRecord();
 
   if (body.action === "registerBarcode") {
-    const barcode = warehouseText(body.barcode, 100);
+    const barcode = warehouseText(typeof body.barcode === "string" ? cleanScannedCode(body.barcode) : body.barcode, MAX_BARCODE_LENGTH);
     if (!(record && record.barcode === barcode)) {
       if (record) fail("BARCODE_ALREADY_ASSIGNED");
       const insert = () => db.from("barcodes").insert({ barcode, product_id: product.product_id, file_path: null })

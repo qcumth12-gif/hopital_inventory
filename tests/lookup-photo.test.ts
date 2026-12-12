@@ -23,4 +23,11 @@ describe("lookupBarcode", () => {
     const { item } = await lookup(setup([])) as { item: { photoUrl?: string } };
     expect(item.photoUrl).toBeUndefined();
   });
+  it("finds a code the scanner sent with an Enter and a symbology tag", async () => {
+    const db = setup([]);
+    const { item } = await runWarehouseAction(db.client as unknown as SupabaseClient,
+      { action: "lookupBarcode", barcode: "]E04550516621269\r\n" }, ADMIN) as { item: { productId: string; barcode: string } };
+    expect(item.productId).toBe("p1");
+    expect(item.barcode).toBe("4550516621269");
+  });
 });

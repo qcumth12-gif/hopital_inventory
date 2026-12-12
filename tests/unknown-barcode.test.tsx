@@ -10,8 +10,9 @@ describe("unknown barcode on the scan page", () => {
   });
   it("reads the barcode back on the add-product page", () => {
     expect(barcodeFromQuery(addProductHref(" 455051662126 ").split("?")[1])).toBe("455051662126");
-    expect(barcodeFromQuery("?barcode=A%20B")).toBe("");
+    expect(barcodeFromQuery("?barcode=A%20B")).toBe("A B");
+    expect(barcodeFromQuery(`?barcode=${"9".repeat(40)}`)).toBe("9".repeat(40));
     expect(barcodeFromQuery("")).toBe("");
-    expect(barcodeFromQuery(`?barcode=${"1".repeat(101)}`)).toBe("");
+    expect(barcodeFromQuery(`?barcode=${"1".repeat(201)}`)).toBe("");
   });
 });

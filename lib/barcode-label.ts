@@ -1,8 +1,10 @@
+import { cleanScannedCode } from "./scanned-code";
+
 export type BarcodePlan = { kind: "register"; barcode: string } | { kind: "generate" } | { kind: "none" };
 
 /** What to do with a new product's barcode: keep the one it came with, make one, or leave it. */
 export function barcodePlan(entered: string, generate: boolean): BarcodePlan {
-  const barcode = entered.trim();
+  const barcode = cleanScannedCode(entered);
   if (barcode) return { kind: "register", barcode };
   return generate ? { kind: "generate" } : { kind: "none" };
 }

@@ -14,6 +14,7 @@ import { stockState, type StockState } from "@/lib/stock-status";
 import { loginUrl } from "@/lib/login-guard";
 import { barcodePlan, labelTitle } from "@/lib/barcode-label";
 import { isEan13 } from "@/lib/ean13";
+import { cleanScannedCode, MAX_BARCODE_LENGTH } from "@/lib/scanned-code";
 import { StockTable } from "./StockTable";
 import { PhotoViewer } from "./PhotoViewer";
 import { SuccessCheck, successMessage } from "./SuccessCheck";
@@ -589,7 +590,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         </div>
         {!editingProduct && <>
           <div className="form-grid">
-            <label>บาร์โค้ด (ถ้ามี)<input value={newBarcode} onChange={e => setNewBarcode(e.target.value)} maxLength={100} placeholder="สแกนหรือพิมพ์เลขบาร์โค้ดบนกล่อง" /></label>
+            <label>บาร์โค้ด (ถ้ามี)<input value={newBarcode} onChange={e => setNewBarcode(e.target.value)} maxLength={MAX_BARCODE_LENGTH} placeholder="สแกนหรือพิมพ์เลขบาร์โค้ดบนกล่อง" /></label>
             <label>ชื่อบนป้ายบาร์โค้ด<input name="labelName" maxLength={120} placeholder="เว้นว่างเพื่อใช้ชื่อสิ่งของ" /></label>
           </div>
           <div className="toolbar">
@@ -692,9 +693,9 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         event.preventDefault();
         if (busy || !scanInput.trim()) return;
         prepareScanAudio();
-        void lookupBarcodeByCode(scanInput.trim());
+        void lookupBarcodeByCode(cleanScannedCode(scanInput));
       }}>
-        <div className="form-grid"><label>บาร์โค้ด<input name="barcode" value={scanInput} onChange={e => setScanInput(e.target.value)} required maxLength={100} placeholder="สแกนหรือกรอกรหัสบาร์โค้ด" /></label></div>
+        <div className="form-grid"><label>บาร์โค้ด<input name="barcode" value={scanInput} onChange={e => setScanInput(e.target.value)} required maxLength={MAX_BARCODE_LENGTH} placeholder="สแกนหรือกรอกรหัสบาร์โค้ด" /></label></div>
         <div className="toolbar">
           <button className="button primary" disabled={busy}>ค้นหา</button>
           <button type="button" className="button ghost" disabled={busy} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "lookup" }); }}>

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Camera, X } from "lucide-react";
+import { createReadConfirmer } from "@/lib/scanned-code";
 
 type BarcodeCameraProps = {
   title?: string;
@@ -30,27 +31,33 @@ export function BarcodeCamera({ title = "สแกนบาร์โค้ดด
       if (!video) return;
 
       try {
-        const { BrowserMultiFormatReader, BrowserCodeReader } = await import("@zxing/browser");
+        const [{ BrowserMultiFormatReader, BrowserCodeReader }, { DecodeHintType }] = await Promise.all([
+          import("@zxing/browser"),
+          import("@zxing/library"),
+        ]);
         if (!active) return;
 
-        const reader = new BrowserMultiFormatReader(undefined, {
-          delayBetweenScanAttempts: 120,
-          delayBetweenScanSuccess: 500,
+        // Look harder so long, dense codes read in full, and take a code only once two reads agree.
+        const hints = new Map<number, unknown>([[DecodeHintType.TRY_HARDER, true]]);
+        const reader = new BrowserMultiFormatReader(hints, {
+          delayBetweenScanAttempts: 100,
+          delayBetweenScanSuccess: 100,
         });
+        const confirm = createReadConfirmer(2);
 
         const controls = await reader.decodeFromConstraints(
           {
             audio: false,
             video: {
               facingMode: { ideal: "environment" },
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
             },
           },
           video,
           (result) => {
             if (!active || handledRef.current || !result) return;
-            const code = result.getText().trim();
+            const code = confirm(result.getText());
             if (!code) return;
             handledRef.current = true;
             controls.stop();

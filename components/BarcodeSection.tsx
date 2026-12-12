@@ -3,6 +3,7 @@
 import { Barcode, Download, ScanLine, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { isLegacyGeneratedBarcode } from "@/lib/ean13";
+import { cleanScannedCode, MAX_BARCODE_LENGTH } from "@/lib/scanned-code";
 
 type Item = { productId: string; productName: string; baseUnit: string; barcode?: string };
 
@@ -53,8 +54,8 @@ export function BarcodeSection({ product, busy, scanned, onScannedChange, onGene
   return (
     <section className="product-card-section">
       <h4>บาร์โค้ด <span className="barcode-missing">ยังไม่มีบาร์โค้ด</span></h4>
-      <form className="product-card-row" onSubmit={(e) => { e.preventDefault(); if (scanned.trim()) onRegister(scanned.trim()); }}>
-        <label>มีบาร์โค้ดบนกล่อง?<input value={scanned} maxLength={100} placeholder="สแกนหรือพิมพ์เลขบาร์โค้ด"
+      <form className="product-card-row" onSubmit={(e) => { e.preventDefault(); const code = cleanScannedCode(scanned); if (code) onRegister(code); }}>
+        <label>มีบาร์โค้ดบนกล่อง?<input value={scanned} maxLength={MAX_BARCODE_LENGTH} placeholder="สแกนหรือพิมพ์เลขบาร์โค้ด"
           onChange={(e) => onScannedChange(e.target.value)} /></label>
         <button type="button" className="button ghost" disabled={busy} onClick={onScan}><ScanLine size={16} aria-hidden="true" /> สแกน</button>
         <button className="button ghost" disabled={busy || !scanned.trim()}>ผูกรหัส</button>
