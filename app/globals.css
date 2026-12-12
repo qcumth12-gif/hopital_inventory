@@ -22,7 +22,7 @@
   --color-teal: var(--teal);
   --color-muted: var(--muted);
   --color-line: var(--line);
-  --font-sans: "Noto Sans Thai", "Leelawadee UI", Tahoma, sans-serif;
+  --font-sans: var(--font-sarabun), "Sarabun", "TH Sarabun New", "Noto Sans Thai", Tahoma, sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -31,7 +31,7 @@ body {
   margin: 0;
   background: var(--canvas);
   color: var(--ink);
-  font-family: "Noto Sans Thai", "Leelawadee UI", Tahoma, sans-serif;
+  font-family: var(--font-sarabun), "Sarabun", "TH Sarabun New", "Noto Sans Thai", Tahoma, sans-serif;
 }
 a { color: inherit; text-decoration: none; }
 button, input, select { font: inherit; }
