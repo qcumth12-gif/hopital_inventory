@@ -7,10 +7,12 @@ import { createReadConfirmer } from "@/lib/scanned-code";
 type BarcodeCameraProps = {
   title?: string;
   onDetected: (barcode: string) => void;
-  onClose: () => void;
+  onClose?: () => void;
+  /** Part of the page (no popup, no close button), as on the scan page. */
+  inline?: boolean;
 };
 
-export function BarcodeCamera({ title = "สแกนบาร์โค้ดด้วยกล้อง", onDetected, onClose }: BarcodeCameraProps) {
+export function BarcodeCamera({ title = "สแกนบาร์โค้ดด้วยกล้อง", onDetected, onClose, inline = false }: BarcodeCameraProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const handledRef = useRef(false);
   const onDetectedRef = useRef(onDetected);
@@ -96,6 +98,22 @@ export function BarcodeCamera({ title = "สแกนบาร์โค้ดด
     };
   }, []);
 
+  const view = (
+    <>
+      {error ? (
+        <p className="inline-error" role="alert">{error}</p>
+      ) : (
+        <div className="scanner-video-wrap">
+          <video ref={videoRef} playsInline muted autoPlay />
+          <div className="scanner-reticle" aria-hidden="true" />
+        </div>
+      )}
+      {!error && <p className="scanner-hint">{status}</p>}
+    </>
+  );
+
+  if (inline) return <section className="scanner-inline" aria-label={title}>{view}</section>;
+
   return (
     <div className="scanner-modal" role="dialog" aria-modal="true" aria-label={title}>
       <div className="scanner-modal-card">
@@ -105,15 +123,7 @@ export function BarcodeCamera({ title = "สแกนบาร์โค้ดด
             <X size={18} /> ปิดกล้อง
           </button>
         </div>
-        {error ? (
-          <p className="inline-error" role="alert">{error}</p>
-        ) : (
-          <div className="scanner-video-wrap">
-            <video ref={videoRef} playsInline muted autoPlay />
-            <div className="scanner-reticle" aria-hidden="true" />
-          </div>
-        )}
-        <p className="scanner-hint">{status}</p>
+        {view}
       </div>
     </div>
   );

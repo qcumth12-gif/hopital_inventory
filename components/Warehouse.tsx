@@ -26,6 +26,7 @@ import { ProductSummary } from "./ProductSummary";
 import { ProductEditDialog } from "./ProductEditDialog";
 import { ChoiceField } from "./ChoiceField";
 import { ProductThumb } from "./ProductThumb";
+import { ScanSearch, searchProducts } from "./ScanSearch";
 import { choiceOptions, DEFAULT_CATEGORIES, DEFAULT_UNITS } from "@/lib/choice-options";
 import { BarcodeSection, MissingBarcodes } from "./BarcodeSection";
 import { TransactionHistory } from "./TransactionHistory";
@@ -225,6 +226,8 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   // Only for products with no barcode on the box; off unless ticked, so a real barcode is never replaced.
   const [generateNew, setGenerateNew] = useState(false);
   const [scanInput, setScanInput] = useState("");
+  // Bumped to start the scan page's camera afresh for the next item.
+  const [cameraRound, setCameraRound] = useState(0);
   const [unknownBarcode, setUnknownBarcode] = useState("");
   const [registerBarcodes, setRegisterBarcodes] = useState<Record<string, string>>({});
   const [scanTarget, setScanTarget] = useState<ScanTarget>();
@@ -267,7 +270,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     // One request per page: every reply also carries the signed-in user (actor).
     const action = mode === "users" ? "listUsers" : mode === "transactions" ? "listTransactions"
       : mode === "overview" ? "getDashboard"
-      : mode === "stock" || mode === "withdraw" || mode === "products" || mode === "receive" ? "listProducts"
+      : mode === "stock" || mode === "withdraw" || mode === "products" || mode === "receive" || mode === "scan" ? "listProducts"
       : "getCurrentUser";
     let result: { actor: User; items?: unknown[]; daily?: DailyMovement[]; monthIn?: number; monthOut?: number; prevMonthIn?: number; prevMonthOut?: number; recent?: RecentMovement[] };
     try {
@@ -799,20 +802,21 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       </>}
       {mode === "transactions" && <TransactionHistory rows={movements} onExport={exportHistory} />}
 
-      {mode === "scan" && <form onSubmit={event => {
-        event.preventDefault();
-        if (busy || !scanInput.trim()) return;
-        prepareScanAudio();
-        void lookupBarcodeByCode(cleanScannedCode(scanInput));
-      }}>
-        <div className="form-grid"><label>บาร์โค้ด<input name="barcode" value={scanInput} onChange={e => setScanInput(e.target.value)} required maxLength={MAX_BARCODE_LENGTH} placeholder="สแกนหรือกรอกรหัสบาร์โค้ด" /></label></div>
-        <div className="toolbar">
-          <button className="button primary" disabled={busy}>ค้นหา</button>
-          <button type="button" className="button ghost" disabled={busy} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "lookup" }); }}>
-            <Camera size={18} /> เปิดกล้องสแกน
-          </button>
-        </div>
-      </form>}
+      {mode === "scan" && <ScanSearch products={products} value={scanInput} busy={busy} onChange={setScanInput}
+        onSubmit={(text) => {
+          prepareScanAudio();
+          const [only] = searchProducts(products, text, 2).length === 1 ? searchProducts(products, text, 1) : [];
+          if (only) { setUnknownBarcode(""); setSelected(only); setScanInput(""); }
+          else void lookupBarcodeByCode(cleanScannedCode(text));
+        }}
+        onPick={(product) => { setUnknownBarcode(""); setSelected(product); setScanInput(""); }} />}
+      {mode === "scan" && !selected && !unknownBarcode && !scanInput.trim() && <BarcodeCamera key={cameraRound} inline title="สแกนบาร์โค้ด"
+        onDetected={(code) => { playScanTone(scanAudio.current); setScanInput(code); void lookupBarcodeByCode(code).then(() => setScanInput("")); }} />}
+      {mode === "scan" && (selected || unknownBarcode) && <div className="toolbar scan-again">
+        <button type="button" className="button primary" onClick={() => { setSelected(undefined); setUnknownBarcode(""); setScanInput(""); setCameraRound((n) => n + 1); }}>
+          <Camera size={18} /> สแกนชิ้นถัดไป
+        </button>
+      </div>}
       {mode === "scan" && unknownBarcode && <UnknownBarcode barcode={unknownBarcode} />}
       {mode === "products" && <MissingBarcodes products={products} busy={busy} onGenerateAll={generateAll} />}
       {mode === "products" && actor?.role === "ADMIN" && products.some((p) => isOldPhoto(p.photoUrl)) && <div className="barcode-banner">

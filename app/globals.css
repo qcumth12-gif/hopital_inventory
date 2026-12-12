@@ -883,3 +883,22 @@ h1, h2, h3, .brand-text strong, .page-header h1, .hero h1 { font-family: var(--f
 @media (prefers-reduced-motion: reduce) {
   .mobile-nav-pill, .mobile-nav-pill > span, .mobile-nav svg, .mobile-menu, .mobile-menu-sheet, .mobile-menu-grid a { animation: none !important; transition: none !important; }
 }
+
+/* Scan page: search bar on top, live camera right under it. */
+.scan-search { position: relative; margin-bottom: 14px; }
+.scan-search-box { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--white);
+  padding: 6px 6px 6px 14px; color: var(--muted); box-shadow: 0 6px 18px rgba(19,48,74,.06); }
+.scan-search-box:focus-within { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(8,127,140,.15); }
+.scan-search-box input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 16px; min-height: 42px; color: var(--ink); }
+.scan-search-box .button { flex: none; min-height: 42px; border-radius: 12px; }
+.scan-search-results { list-style: none; margin: 8px 0 0; padding: 6px; border: 1px solid var(--line); border-radius: 16px; background: var(--white); box-shadow: 0 12px 28px rgba(19,48,74,.1); }
+.scan-search-results button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 8px; border: 0; border-radius: 12px; background: none; text-align: left; cursor: pointer; font: inherit; }
+.scan-search-results button:hover, .scan-search-results button:focus-visible { background: var(--teal-soft); }
+.scan-search-results strong, .scan-search-results small { display: block; }
+.scan-search-results strong { font-size: 16px; color: var(--navy); }
+.scan-search-results small { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.scanner-inline { margin-bottom: 16px; }
+.scanner-inline .scanner-video-wrap { border-radius: 20px; aspect-ratio: 4 / 3; max-height: 58vh; margin: 0 auto; box-shadow: 0 14px 32px rgba(11,37,56,.22); }
+.scanner-inline .scanner-hint { font-size: 15px; }
+.scan-again { justify-content: center; margin: 4px 0 16px; }
+@media (max-width: 800px) { .scanner-inline .scanner-video-wrap { aspect-ratio: 3 / 4; } }
