@@ -669,3 +669,6 @@ span.stock-photo { color: var(--muted); opacity: .6; cursor: inherit; }
 .draft-photo figcaption { font-size: 12px; color: var(--muted); }
 .form-submit { margin-top: 12px; padding-top: 16px; border-top: 1px dashed var(--line); }
 .empty-note { margin: 18px 0 0; padding: 14px 16px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); text-align: center; }
+.receive-new-hint { margin: 16px 0 0; font-size: 13px; color: var(--muted); text-align: center; }
+.receive-new-hint a, .empty-note a { color: var(--teal); font-weight: 650; }
+.withdraw-cart-add .button.primary { box-shadow: none; }

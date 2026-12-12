@@ -52,4 +52,15 @@ describe("WithdrawCart", () => {
     fireEvent.click(screen.getByRole("button", { name: "ลบ ถุงมือ" }));
     expect(screen.queryAllByTestId("cart-line")).toHaveLength(0);
   });
+
+  it("after choosing a product the quantity box is ready, and Enter adds it", () => {
+    render(<Harness onConfirm={vi.fn()} />);
+    fireEvent.click(screen.getByRole("option", { name: /หน้ากาก/ }));
+    const qty = screen.getByLabelText(/จำนวนที่เบิก/);
+    expect(qty).toHaveFocus();
+    fireEvent.change(qty, { target: { value: "2" } });
+    fireEvent.keyDown(qty, { key: "Enter" });
+    expect(screen.getAllByTestId("cart-line")).toHaveLength(1);
+    expect(screen.getByRole("spinbutton", { name: "จำนวน หน้ากาก" })).toHaveValue(2);
+  });
 });

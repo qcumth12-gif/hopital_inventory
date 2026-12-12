@@ -210,7 +210,6 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [selected, setSelected] = useState<Product>();
   const [editing, setEditing] = useState<User>();
   const [editingProduct, setEditingProduct] = useState<Product>();
-  const [receiveCreateNew, setReceiveCreateNew] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState("");
   const [newBarcode, setNewBarcode] = useState("");
   const [scanInput, setScanInput] = useState("");
@@ -425,9 +424,14 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       void lookupBarcodeByCode(code);
     } else if (target.kind === "selectProduct") {
       void run(async () => {
-        const { item } = await callWarehouse<{ item: Product }>("lookupBarcode", { barcode: code });
-        setSelectedProductId(item.productId);
-        setNotice(`เลือกสินค้า: ${item.productName}`);
+        setUnknownBarcode("");
+        try {
+          const { item } = await callWarehouse<{ item: Product }>("lookupBarcode", { barcode: code });
+          setSelectedProductId(item.productId);
+        } catch (cause) {
+          if (mode === "receive" && cause instanceof Error && cause.message === "BARCODE_NOT_FOUND") setUnknownBarcode(code);
+          else throw cause;
+        }
       });
     } else if (target.kind === "newProductBarcode") {
       setNewBarcode(code);
@@ -615,83 +619,11 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         </div>
       </form>}
       {mode === "receive" && <>
-        <div className="toolbar">
-          <button
-            type="button"
-            className={`button ${!(receiveCreateNew || !products.length) ? "primary" : "ghost"}`}
-            disabled={busy || !products.length}
-            onClick={() => setReceiveCreateNew(false)}
-          >เลือกสินค้าที่มีอยู่</button>
-          <button
-            type="button"
-            className={`button ${(receiveCreateNew || !products.length) ? "primary" : "ghost"}`}
-            disabled={busy}
-            onClick={() => setReceiveCreateNew(true)}
-          >+ สร้างสินค้าใหม่พร้อมรับเข้า</button>
-        </div>
-        {(receiveCreateNew || !products.length) ? (
-          <form onSubmit={event => {
-            event.preventDefault();
-            prepareScanAudio();
-            const form = event.currentTarget;
-            const data = Object.fromEntries(new FormData(form));
-            void run(async () => {
-              const { item } = await callWarehouse<{ item: Product }>("createProduct", {
-                sku: typeof data.sku === "string" ? data.sku : "",
-                productName: data.productName,
-                category: data.category,
-                baseUnit: data.baseUnit,
-                minStock: 0,
-                requestId: crypto.randomUUID(),
-              });
-              await callWarehouse("receiveStock", {
-                productId: item.productId,
-                quantity: Number(data.quantity),
-                reference: data.reference,
-                requestId: crypto.randomUUID(),
-              });
-              const barcodeValue = newBarcode.trim();
-              if (barcodeValue) {
-                await callWarehouse("registerBarcode", { productId: item.productId, barcode: barcodeValue });
-              }
-              if (draftPhoto) {
-                await callWarehouse("setProductPhoto", { productId: item.productId, jpeg: draftPhoto });
-                setDraftPhoto("");
-              }
-              form.reset();
-              setNewBarcode("");
-              setReceiveCreateNew(false);
-              setNotice(`สร้างสินค้า ${item.productName} (${item.sku}) และรับเข้าเรียบร้อย`);
-              celebrate("receiveStock", `${item.productName} × ${Number(data.quantity)} ${item.baseUnit}`);
-              refresh();
-            });
-          }}>
-            <div className="form-grid">
-              <label>ชื่อสิ่งของ<input name="productName" required maxLength={200} /></label>
-              <label>หน่วยนับ<input name="baseUnit" required maxLength={50} placeholder="เช่น กล่อง, ชิ้น, ขวด" /></label>
-              <label>หมวดหมู่<input name="category" required maxLength={100} defaultValue="เวชภัณฑ์" /></label>
-              <label>SKU (ไม่บังคับ)<input name="sku" maxLength={80} placeholder="เว้นว่างเพื่อสร้างอัตโนมัติ" /></label>
-              <label>จำนวนที่รับเข้า<input type="number" name="quantity" min="1" step="1" required /></label>
-              <label>เลขอ้างอิง<input name="reference" maxLength={160} /></label>
-              <label>บาร์โค้ดที่มีอยู่ (ไม่บังคับ)<input value={newBarcode} onChange={e => setNewBarcode(e.target.value)} maxLength={100} placeholder="สแกนหรือกรอกเลขบาร์โค้ด" /></label>
-            </div>
-            <div className="toolbar">
-              <button className="button primary" disabled={busy}>สร้างสินค้าและบันทึกรับเข้า</button>
-              <button type="button" className="button ghost" disabled={busy} onClick={() => { prepareScanAudio(); setScanTarget({ kind: "newProductBarcode" }); }}>
-                <Camera size={18} /> สแกนบาร์โค้ดด้วยกล้อง
-              </button>
-              <button type="button" className="button ghost" disabled={busy} onClick={() => setPhotoTarget({ kind: "draft" })}>
-                <Camera size={18} /> ถ่ายรูปสินค้า
-              </button>
-              <label className="button ghost">เลือกรูปจากเครื่อง<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                if (file) void run(() => cropFile(file, { kind: "draft" }));
-              }} /></label>
-              {draftPhoto && <button type="button" className="button ghost" onClick={() => setDraftPhoto("")}>ลบรูป</button>}
-            </div>
-            {draftPhoto && <figure className="draft-photo"><Image unoptimized src={`data:image/jpeg;base64,${draftPhoto}`} alt="ตัวอย่างรูปสินค้า" width={140} height={140} /><figcaption>รูปสินค้า</figcaption></figure>}
-          </form>
+        {unknownBarcode && <UnknownBarcode barcode={unknownBarcode} />}
+        {productsLoaded && !products.length ? (
+          <div className="empty-note">
+            ยังไม่มีสินค้าในระบบ <Link href="/admin/products">เพิ่มสินค้าใหม่</Link> (ใส่จำนวนที่รับเข้าได้ในหน้านั้น)
+          </div>
         ) : (
           <MovementCart
             kind="receive"
@@ -706,6 +638,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
             onConfirm={(reference) => confirmMovement("receive", reference)}
           />
         )}
+        <p className="receive-new-hint">สินค้าใหม่ที่ยังไม่มีในระบบ? <Link href="/admin/products">ไปหน้าเพิ่มสินค้า</Link></p>
       </>}
       {mode === "withdraw" && <WithdrawCart
         products={products}

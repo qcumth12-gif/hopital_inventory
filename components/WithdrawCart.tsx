@@ -1,7 +1,7 @@
 "use client";
 
 import { ClipboardCheck, Minus, Plus, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { addToCart, cartProblems, removeFromCart, setCartQuantity, type CartItem } from "@/lib/withdraw-cart";
 import { ProductPicker, type PickerProduct } from "./ProductPicker";
 import { ProductThumb } from "./ProductThumb";
@@ -40,6 +40,13 @@ export function MovementCart({ kind = "withdraw", products, cart, onCartChange, 
     : cart.filter((i) => !Number.isInteger(i.quantity) || i.quantity < 1).map((i) => `${i.productName}: จำนวนต้องเป็นเลขเต็มตั้งแต่ 1`);
   const total = cart.length;
 
+  // Scan or tap a product, then type the amount straight away.
+  const qtyRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (selectedId) qtyRef.current?.focus({ preventScroll: true });
+    if (selectedId) qtyRef.current?.select();
+  }, [selectedId]);
+
   function add() {
     if (!selected) return;
     onCartChange(addToCart(cart, selected, Number(quantity)));
@@ -53,9 +60,10 @@ export function MovementCart({ kind = "withdraw", products, cart, onCartChange, 
         onLookupBarcode={onLookupBarcode} onScan={onScan} />
       <div className="withdraw-cart-add">
         <label>{t.qty}{selected && ` (${selected.baseUnit})`}
-          <input type="number" min="1" step="1" inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+          <input ref={qtyRef} type="number" min="1" step="1" inputMode="numeric" value={quantity} onChange={(e) => setQuantity(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
         </label>
-        <button type="button" className="button ghost" disabled={!selected || Number(quantity) < 1} onClick={add}>
+        <button type="button" className={`button ${selected ? "primary" : "ghost"}`} disabled={!selected || Number(quantity) < 1} onClick={add}>
           <Plus size={17} aria-hidden="true" /> เพิ่มในรายการ
         </button>
       </div>
