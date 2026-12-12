@@ -5,6 +5,18 @@ import { LoginView } from "@/components/LoginView";
 const id = "U" + "a".repeat(32);
 
 describe("LoginView", () => {
+  it("shows the hospital branding, heading with highlight, features and slogan", () => {
+    render(<LoginView status="signed-out" lineUserId="" onSignIn={vi.fn()} />);
+    expect(screen.getByText("มุ่งสู่คุณภาพชีวิตที่ดีกว่า ด้วยการดูแลอย่างใส่ใจ")).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { level: 2 });
+    expect(heading).toHaveTextContent("ระบบคลังเวชภัณฑ์");
+    expect(heading.querySelector(".login-highlight")).toHaveTextContent("เวชภัณฑ์");
+    expect(screen.getByRole("list", { name: "ความสามารถของระบบ" }).querySelectorAll("li")).toHaveLength(3);
+    expect(screen.getByText(/ดูแลด้วยหัวใจ เพื่อสุขภาพที่ดีกว่า/)).toBeInTheDocument();
+    expect(screen.getByText("สำหรับเจ้าหน้าที่ที่ได้รับอนุญาตเท่านั้น")).toBeInTheDocument();
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("โรงพยาบาลมหาวชิราลงกรณธัญบุรี");
+  });
+
   it("welcomes the user and explains what the system does", () => {
     render(<LoginView status="error" lineUserId="" onSignIn={vi.fn()} />);
     expect(screen.getByRole("heading", { name: "เข้าสู่ระบบ" })).toBeInTheDocument();
