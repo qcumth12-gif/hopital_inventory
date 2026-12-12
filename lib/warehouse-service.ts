@@ -6,6 +6,7 @@ import { createActorCache } from "./actor-cache";
 import { monthRange } from "./calendar";
 import { summarizeMovements } from "./movement-summary";
 import { bangkokDay } from "./thai-date";
+import { toWebp } from "./webp";
 import { createClient, type PostgrestError, type SupabaseClient } from "@supabase/supabase-js";
 
 /**
@@ -323,6 +324,8 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
     case "setProductPhoto":
     case "getProductPhoto":
       return photoAction(db, body);
+    case "convertPhotosToWebp":
+      return convertPhotosToWebp(db);
     default:
       fail("UNKNOWN_ACTION");
   }
@@ -549,6 +552,70 @@ async function photoUrls(db: SupabaseClient): Promise<Map<string, string>> {
   return urls;
 }
 
+/** True when the photo bucket still takes JPEG only (the 2026-12-12 WebP SQL update not run). */
+const webpRefused = (error: { message?: string } | null) => !!error && /mime|type/i.test(error.message ?? "");
+
+/**
+ * Stores a product photo as WebP and returns its path. Until the bucket accepts WebP the
+ * JPEG is stored as before, so taking photos never stops working.
+ */
+async function storePhoto(db: SupabaseClient, productId: string, jpeg: Buffer): Promise<string> {
+  const bucket = db.storage.from(PHOTO_BUCKET);
+  let webp: Buffer | undefined;
+  try { webp = await toWebp(jpeg); } catch { webp = undefined; } // unreadable here: keep the JPEG
+  if (webp) {
+    const path = `${productId}/${randomUUID()}.webp`;
+    const upload = await bucket.upload(path, webp, { contentType: "image/webp", upsert: false });
+    if (!upload.error) return path;
+    if (!webpRefused(upload.error)) throw new Error("Storage upload failed");
+  }
+  const path = `${productId}/${randomUUID()}.jpg`;
+  const upload = await bucket.upload(path, jpeg, { contentType: "image/jpeg", upsert: false });
+  if (upload.error) throw new Error("Storage upload failed");
+  return path;
+}
+
+/** How many old photos one convertPhotosToWebp call handles, to stay well inside the time limit. */
+const CONVERT_BATCH = 20;
+
+/**
+ * Converts stored JPEG/PNG product photos to WebP, a batch per call; `remaining` says how many
+ * are left so the page calls again until it is 0. Each swap is: upload WebP, point the row at it,
+ * then delete the old file.
+ */
+async function convertPhotosToWebp(db: SupabaseClient): Promise<Result> {
+  const rows = await selectAll<{ product_id: string; file_path: string }>((from, to) =>
+    db.from("product_photos").select("product_id, file_path").order("product_id").range(from, to));
+  const pending = rows.filter((row) => !row.file_path.endsWith(".webp"));
+  const bucket = db.storage.from(PHOTO_BUCKET);
+  let converted = 0;
+  let failed = 0;
+  let savedBytes = 0;
+  for (const { product_id: productId, file_path: oldPath } of pending.slice(0, CONVERT_BATCH)) {
+    const row = { product_id: productId, file_path: oldPath };
+    try {
+      const download = await bucket.download(row.file_path);
+      if (download.error || !download.data) { failed++; continue; }
+      const original = Buffer.from(await download.data.arrayBuffer());
+      const webp = await toWebp(original);
+      const path = `${row.product_id}/${randomUUID()}.webp`;
+      const upload = await bucket.upload(path, webp, { contentType: "image/webp", upsert: false });
+      if (webpRefused(upload.error)) fail("WEBP_NEEDS_SQL");
+      if (upload.error) { failed++; continue; }
+      const moved = await db.from("product_photos").update({ file_path: path })
+        .eq("product_id", row.product_id).eq("file_path", row.file_path).select("product_id");
+      if (moved.error || !moved.data?.length) { await bucket.remove([path]); failed++; continue; } // replaced meanwhile
+      await bucket.remove([row.file_path]);
+      converted++;
+      savedBytes += Math.max(0, original.length - webp.length);
+    } catch (cause) {
+      if (cause instanceof Error && cause.message === "WEBP_NEEDS_SQL") throw cause;
+      failed++;
+    }
+  }
+  return { converted, failed, savedBytes, remaining: Math.max(0, pending.length - converted - failed) };
+}
+
 async function photoAction(db: SupabaseClient, body: Body): Promise<Result> {
   const product = await activeProduct(db, body.productId);
   const previous = check(await db.from("product_photos").select("file_path")
@@ -564,12 +631,7 @@ async function photoAction(db: SupabaseClient, body: Body): Promise<Result> {
 
   if (typeof body.jpeg !== "string" || body.jpeg.length > 700000 ||
       !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(body.jpeg)) fail("INVALID_IMAGE");
-  const path = `${product.product_id}/${randomUUID()}.jpg`;
-  const upload = await db.storage.from(PHOTO_BUCKET).upload(path, Buffer.from(body.jpeg, "base64"), {
-    contentType: "image/jpeg",
-    upsert: false,
-  });
-  if (upload.error) throw new Error("Storage upload failed");
+  const path = await storePhoto(db, product.product_id, Buffer.from(body.jpeg, "base64"));
   check(await db.from("product_photos").upsert({ product_id: product.product_id, file_path: path }, { onConflict: "product_id" }));
   if (previous && previous.file_path !== path) {
     // Best effort: an orphaned old photo only costs storage.

@@ -3,11 +3,16 @@ type Row = Record<string, unknown>;
 export type FakeOptions = {
   /** Before the 2026-12-12 SQL update a product may hold only one barcode. */
   oneBarcodePerProduct?: boolean;
+  /** Storage content types refused, like a bucket's allowed_mime_types leaving them out. */
+  refusedTypes?: string[];
+  /** Files already in storage, by "bucket/path". */
+  files?: Record<string, Buffer>;
   foreignKeys?: { table: string; column: string; references: string; onDelete: "restrict" | "cascade" | "set null" }[] };
 
 export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions = {}) {
   const removed: string[] = [];
   const uploaded: string[] = [];
+  const files: Record<string, Buffer> = { ...(options.files ?? {}) };
   const fks = options.foreignKeys ?? [];
 
   function query(table: string) {
@@ -78,7 +83,18 @@ export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions
       from: query,
       storage: { from: (bucket: string) => ({
         remove: async (paths: string[]) => { removed.push(...paths.map((p) => `${bucket}/${p}`)); return { data: [], error: null }; },
-        upload: async (path: string) => { uploaded.push(`${bucket}/${path}`); return { data: { path }, error: null }; },
+        upload: async (path: string, body: Buffer, opts?: { contentType?: string }) => {
+          if (opts?.contentType && options.refusedTypes?.includes(opts.contentType)) {
+            return { data: null, error: { message: `mime type ${opts.contentType} is not supported` } };
+          }
+          uploaded.push(`${bucket}/${path}`);
+          files[`${bucket}/${path}`] = Buffer.from(body);
+          return { data: { path }, error: null };
+        },
+        download: async (path: string) => {
+          const file = files[`${bucket}/${path}`];
+          return file ? { data: new Blob([new Uint8Array(file)]), error: null } : { data: null, error: { message: "not found" } };
+        },
         createSignedUrl: async (path: string) => ({ data: { signedUrl: `https://signed/${bucket}/${path}` }, error: null }),
       }) },
       rpc: async () => ({ data: null, error: { code: "XX", message: "rpc not faked" } }),
@@ -86,5 +102,6 @@ export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions
     tables,
     removed,
     uploaded,
+    files,
   };
 }
