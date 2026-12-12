@@ -816,3 +816,30 @@ h1, h2, h3, .brand-text strong, .page-header h1, .hero h1 { font-family: var(--f
 .barcode-main { font-size: 12px; background: var(--white); color: var(--teal); border-radius: 99px; padding: 2px 8px; white-space: nowrap; }
 .barcode-list button { border: 0; background: var(--white); color: var(--coral, #c0392b); width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; cursor: pointer; }
 .barcode-list button:disabled { opacity: .5; cursor: default; }
+
+/* Phone bottom bar: a floating frosted-glass capsule (iOS-style), the open page on a soft glass pill. */
+@media (max-width: 800px) {
+  .mobile-nav {
+    left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom));
+    padding: 6px; gap: 2px; border-radius: 30px;
+    background: linear-gradient(180deg, rgba(255,255,255,.72), rgba(255,255,255,.52));
+    -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+    border: 1px solid rgba(255,255,255,.75); border-top-color: rgba(255,255,255,.9);
+    box-shadow: 0 12px 32px rgba(19,48,74,.18), 0 2px 6px rgba(19,48,74,.08), inset 0 1px 0 rgba(255,255,255,.9), inset 0 -1px 0 rgba(19,48,74,.04);
+  }
+  .mobile-nav a, .mobile-nav button {
+    position: relative; border-radius: 24px; padding: 7px 2px 6px; gap: 2px; color: #4a6072;
+    transition: background-color .25s ease, color .25s ease, transform .15s ease;
+  }
+  .mobile-nav a:active, .mobile-nav button:active { transform: scale(.94); }
+  .mobile-nav a.is-active, .mobile-nav button.is-active, .mobile-nav button[aria-expanded="true"] {
+    color: var(--teal);
+    background: linear-gradient(180deg, rgba(8,127,140,.10), rgba(8,127,140,.16));
+    box-shadow: inset 0 1px 0 #fff, 0 1px 4px rgba(19,48,74,.10);
+  }
+  .page-container { padding-bottom: calc(110px + env(safe-area-inset-bottom)) !important; }
+  .mobile-menu-sheet { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .mobile-nav { background: rgba(255,255,255,.97); }
+}
