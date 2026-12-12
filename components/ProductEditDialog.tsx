@@ -2,13 +2,15 @@
 
 import { X } from "lucide-react";
 import type { FormEvent } from "react";
+import { ChoiceField } from "./ChoiceField";
 
 type Editable = { productId: string; sku: string; productName: string; category: string; baseUnit: string; minStock: number };
 export type ProductChanges = Editable;
 
 /** Popup form to edit one product's details. */
-export function ProductEditDialog({ product, busy, onSave, onClose }: {
-  product: Editable; busy: boolean; onSave(changes: ProductChanges): void; onClose(): void;
+export function ProductEditDialog({ product, busy, categoryOptions = [], unitOptions = [], onSave, onClose }: {
+  product: Editable; busy: boolean; categoryOptions?: string[]; unitOptions?: string[];
+  onSave(changes: ProductChanges): void; onClose(): void;
 }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -26,8 +28,8 @@ export function ProductEditDialog({ product, busy, onSave, onClose }: {
         <h3>แก้ไขสินค้า <small className="edit-sku">{product.sku}</small></h3>
         <div className="form-grid">
           <label>ชื่อสิ่งของ<input name="productName" required maxLength={200} defaultValue={product.productName} /></label>
-          <label>หมวดหมู่<input name="category" required maxLength={100} defaultValue={product.category} /></label>
-          <label>หน่วยนับ<input name="baseUnit" required maxLength={50} defaultValue={product.baseUnit} /></label>
+          <ChoiceField label="หมวดหมู่" name="category" maxLength={100} options={categoryOptions} defaultValue={product.category} />
+          <ChoiceField label="หน่วยนับ" name="baseUnit" maxLength={50} options={unitOptions} defaultValue={product.baseUnit} />
           <label>ยอดขั้นต่ำ<input name="minStock" type="number" min="0" step="1" required defaultValue={product.minStock} /></label>
         </div>
         <div className="toolbar">

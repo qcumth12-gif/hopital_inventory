@@ -22,6 +22,8 @@ import { BusyOverlay } from "./BusyOverlay";
 import { MovementCart, WithdrawCart, type MovementKind } from "./WithdrawCart";
 import { ProductSummary } from "./ProductSummary";
 import { ProductEditDialog } from "./ProductEditDialog";
+import { ChoiceField } from "./ChoiceField";
+import { choiceOptions, DEFAULT_CATEGORIES, DEFAULT_UNITS } from "@/lib/choice-options";
 import { BarcodeSection, MissingBarcodes } from "./BarcodeSection";
 import { TransactionHistory } from "./TransactionHistory";
 import { UnknownBarcode } from "./UnknownBarcode";
@@ -204,6 +206,8 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [productsLoaded, setProductsLoaded] = useState(false);
   const scanAudio = useRef<AudioContext | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
+  const categoryOptions = choiceOptions(products.map((p) => p.category), DEFAULT_CATEGORIES);
+  const unitOptions = choiceOptions(products.map((p) => p.baseUnit), DEFAULT_UNITS);
   const [users, setUsers] = useState<User[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [overview, setOverview] = useState<{ daily: DailyMovement[]; monthIn: number; monthOut: number; prevMonthIn: number; prevMonthOut: number; recent: RecentMovement[] }>();
@@ -587,8 +591,8 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         </>}
         <div className="form-grid">
           <label>ชื่อสิ่งของ<input name="productName" required maxLength={200} defaultValue={editingProduct?.productName} /></label>
-          <label>หมวดหมู่<input name="category" required maxLength={100} defaultValue={editingProduct?.category} /></label>
-          <label>หน่วยนับ<input name="baseUnit" required maxLength={50} defaultValue={editingProduct?.baseUnit} /></label>
+          <ChoiceField label="หมวดหมู่" name="category" maxLength={100} options={categoryOptions} defaultValue={editingProduct?.category} />
+          <ChoiceField label="หน่วยนับ" name="baseUnit" maxLength={50} options={unitOptions} defaultValue={editingProduct?.baseUnit} />
           <label>ยอดขั้นต่ำ<input name="minStock" type="number" min="0" step="1" defaultValue={editingProduct?.minStock ?? 0} required /></label>
           {!editingProduct && <label>จำนวนที่รับเข้า<input name="initialQuantity" type="number" min="0" step="1" inputMode="numeric" placeholder="เช่น 10 (เว้นว่างถ้ายังไม่มีของ)" /></label>}
         </div>
@@ -792,7 +796,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       if (scanTarget.kind === "stockSearch") scanTarget.resolve(undefined);
       setScanTarget(undefined);
     }} />}
-    {mode === "stock" && editingProduct && <ProductEditDialog product={editingProduct} busy={busy}
+    {mode === "stock" && editingProduct && <ProductEditDialog product={editingProduct} busy={busy} categoryOptions={categoryOptions} unitOptions={unitOptions}
       onClose={() => setEditingProduct(undefined)}
       onSave={(changes) => { prepareScanAudio(); void run(async () => {
         await callWarehouse("updateProduct", changes);

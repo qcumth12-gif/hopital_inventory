@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, vi } from "vitest";
 import { AppShell } from "@/components/layout/AppShell";
 
@@ -40,7 +40,7 @@ describe("AppShell", () => {
     expect(await screen.findByRole("link", { name: "จัดการผู้ใช้" })).toBeInTheDocument();
   });
 
-  it("gives everyone a 5-button mobile bar with receive", () => {
+  it("gives everyone a mobile bar with receive and a menu button", () => {
     render(<AppShell><div /></AppShell>);
     const bar = screen.getByRole("navigation", { name: "เมนูมือถือ" });
     expect(within(bar).getAllByRole("link").map((a) => a.textContent)).toEqual(["ภาพรวม", "สแกน", "สต็อก", "เบิก", "รับ"]);
@@ -50,5 +50,20 @@ describe("AppShell", () => {
   it("lists receive in the staff sidebar", () => {
     render(<AppShell><div /></AppShell>);
     expect(screen.getByRole("link", { name: "รับเข้าคลัง" })).toHaveAttribute("href", "/receive");
+  });
+
+  it("opens every page, add product and admin ones included, from the mobile menu button", async () => {
+    localStorage.setItem("wh_profile", JSON.stringify({ displayName: "ก", role: "ADMIN" }));
+    pathname = "/admin/products";
+    render(<AppShell><div /></AppShell>);
+    const bar = screen.getByRole("navigation", { name: "เมนูมือถือ" });
+    const button = within(bar).getByRole("button", { name: "เมนู" });
+    expect(button).toHaveClass("is-active"); // the open page is not in the bar
+    fireEvent.click(button);
+    const sheet = await screen.findByRole("dialog", { name: "เมนูทั้งหมด" });
+    expect(within(sheet).getByRole("link", { name: "เพิ่มสินค้า" })).toHaveAttribute("aria-current", "page");
+    expect(within(sheet).getByRole("link", { name: "จัดการผู้ใช้" })).toHaveAttribute("href", "/admin/users");
+    fireEvent.click(within(sheet).getByRole("link", { name: "จัดการผู้ใช้" }));
+    expect(screen.queryByRole("dialog", { name: "เมนูทั้งหมด" })).toBeNull();
   });
 });

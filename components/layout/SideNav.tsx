@@ -4,8 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Boxes, History, LayoutDashboard, PackageCheck, PackageMinus, PackagePlus, PanelLeftClose, PanelLeftOpen,
-  ScanLine, ShieldCheck, Users, type LucideIcon,
+  Boxes, History, LayoutDashboard, Menu, PackageCheck, PackageMinus, PackagePlus, PanelLeftClose, PanelLeftOpen,
+  ScanLine, ShieldCheck, Users, X, type LucideIcon,
 } from "lucide-react";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
@@ -109,8 +109,11 @@ export function SideNav() {
   );
 }
 
+/** Bottom bar on phones: the daily pages, plus "เมนู" opening every page (add product, admin ones). */
 export function MobileNav() {
   const pathname = usePathname();
+  const role = useRole();
+  const [open, setOpen] = useState(false);
   const items: NavItem[] = [
     { href: "/", label: "ภาพรวม", icon: LayoutDashboard },
     { href: "/scan", label: "สแกน", icon: ScanLine },
@@ -118,16 +121,58 @@ export function MobileNav() {
     { href: "/checkout", label: "เบิก", icon: PackageMinus },
     { href: "/receive", label: "รับ", icon: PackageCheck },
   ];
+  const inBar = items.some(({ href }) => isActive(pathname, href));
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  const tile = (item: NavItem) => {
+    const Icon = item.icon;
+    const active = isActive(pathname, item.href);
+    return (
+      <Link key={item.href} href={item.href} onClick={() => setOpen(false)}
+        aria-current={active ? "page" : undefined} className={active ? "is-active" : undefined}>
+        <Icon size={22} aria-hidden="true" /><span>{item.label}</span>
+      </Link>
+    );
+  };
+
   return (
-    <nav className="mobile-nav" aria-label="เมนูมือถือ">
-      {items.map(({ href, label, icon: Icon }) => {
-        const active = isActive(pathname, href);
-        return (
-          <Link key={href} href={href} aria-current={active ? "page" : undefined} className={active ? "is-active" : undefined}>
-            <Icon size={21} aria-hidden="true" /><span>{label}</span>
-          </Link>
-        );
-      })}
-    </nav>
+    <>
+      <nav className="mobile-nav" aria-label="เมนูมือถือ">
+        {items.map(({ href, label, icon: Icon }) => {
+          const active = isActive(pathname, href);
+          return (
+            <Link key={href} href={href} aria-current={active ? "page" : undefined} className={active ? "is-active" : undefined}>
+              <Icon size={21} aria-hidden="true" /><span>{label}</span>
+            </Link>
+          );
+        })}
+        <button type="button" className={!inBar ? "is-active" : undefined} aria-expanded={open} aria-haspopup="dialog"
+          onClick={() => setOpen((v) => !v)}>
+          <Menu size={21} aria-hidden="true" /><span>เมนู</span>
+        </button>
+      </nav>
+      {open && (
+        <div className="mobile-menu" role="dialog" aria-modal="true" aria-label="เมนูทั้งหมด" onClick={() => setOpen(false)}>
+          <div className="mobile-menu-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="mobile-menu-head">
+              <strong>เมนูทั้งหมด</strong>
+              <button type="button" aria-label="ปิดเมนู" onClick={() => setOpen(false)}><X size={20} /></button>
+            </div>
+            <p className="nav-group">งานประจำวัน</p>
+            <div className="mobile-menu-grid">{staffNav.map(tile)}</div>
+            {role === "ADMIN" && <>
+              <p className="nav-group">ผู้ดูแลระบบ</p>
+              <div className="mobile-menu-grid">{adminNav.map(tile)}</div>
+            </>}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
