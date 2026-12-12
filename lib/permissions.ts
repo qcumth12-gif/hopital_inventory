@@ -3,7 +3,7 @@
  * STAFF: day-to-day work, receiving and full product CRUD; never member management or approvals.
  */
 const STAFF_ACTIONS = new Set([
-  "getCurrentUser", "getDashboard", "lookupBarcode", "getProductPhoto", "withdrawStock",
+  "getCurrentUser", "getDashboard", "listMonthMovements", "lookupBarcode", "getProductPhoto", "withdrawStock",
   "listProducts", "createProduct", "updateProduct", "deleteProduct",
   "setProductPhoto", "allocateBarcode", "registerBarcode", "attachBarcodePng", "receiveStock",
 ]);

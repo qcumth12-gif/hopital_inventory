@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { isLegacyGeneratedBarcode, newInternalEan13 } from "./ean13";
 import { canPerform } from "./permissions";
 import { createActorCache } from "./actor-cache";
+import { monthRange } from "./calendar";
 import { summarizeMovements } from "./movement-summary";
 import { bangkokDay } from "./thai-date";
 import { createClient, type PostgrestError, type SupabaseClient } from "@supabase/supabase-js";
@@ -246,26 +247,12 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
         })),
       };
     }
-    case "listTransactions": {
-      const rows = await selectAll<Record<string, unknown>>((from, to) => db.from("inventory_transactions")
-        .select("transaction_id, created_at, type, product_id, product_name, quantity, balance_after, reference, product:products(sku, base_unit), actor:warehouse_users(display_name)")
-        .order("seq", { ascending: false }).range(from, to));
-      const one = <T,>(v: unknown) => (Array.isArray(v) ? v[0] : v) as T | undefined;
-      return {
-        items: rows.map((row) => ({
-          sku: one<{ sku: string }>(row.product)?.sku ?? "",
-          unit: one<{ base_unit: string }>(row.product)?.base_unit ?? "",
-          operator: one<{ display_name: string }>(row.actor)?.display_name ?? "",
-          transactionId: row.transaction_id,
-          timestamp: new Date(row.created_at as string).toISOString(),
-          type: row.type,
-          productId: row.product_id,
-          productName: row.product_name,
-          quantity: row.quantity,
-          balanceAfter: row.balance_after,
-          reference: row.reference,
-        })),
-      };
+    case "listTransactions":
+      return { items: await movementRows(db) };
+    case "listMonthMovements": {
+      const month = typeof body.month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(body.month) ? body.month : "";
+      if (!month) fail("INVALID_MONTH");
+      return { items: await movementRows(db, monthRange(month)) };
     }
     case "createProduct": {
       const sku = typeof body.sku === "string" && body.sku.trim() ? warehouseText(body.sku, 80).toUpperCase() : "";
@@ -370,6 +357,30 @@ async function deleteProduct(db: SupabaseClient, productId: unknown): Promise<Re
   if (barcode?.file_path) await db.storage.from(BARCODE_BUCKET).remove([barcode.file_path]);
   if (photo?.file_path) await db.storage.from(PHOTO_BUCKET).remove([photo.file_path]);
   return {};
+}
+
+/** Receive/withdraw rows, newest first, optionally within [from, to). */
+async function movementRows(db: SupabaseClient, range?: { from: string; to: string }) {
+  const rows = await selectAll<Record<string, unknown>>((from, to) => {
+    let q = db.from("inventory_transactions")
+      .select("transaction_id, created_at, type, product_id, product_name, quantity, balance_after, reference, product:products(sku, base_unit), actor:warehouse_users(display_name)");
+    if (range) q = q.gte("created_at", range.from).lt("created_at", range.to);
+    return q.order("seq", { ascending: false }).range(from, to);
+  });
+  const one = <T,>(v: unknown) => (Array.isArray(v) ? v[0] : v) as T | undefined;
+  return rows.map((row) => ({
+    sku: one<{ sku: string }>(row.product)?.sku ?? "",
+    unit: one<{ base_unit: string }>(row.product)?.base_unit ?? "",
+    operator: one<{ display_name: string }>(row.actor)?.display_name ?? "",
+    transactionId: row.transaction_id,
+    timestamp: new Date(row.created_at as string).toISOString(),
+    type: row.type,
+    productId: row.product_id,
+    productName: row.product_name,
+    quantity: row.quantity,
+    balanceAfter: row.balance_after,
+    reference: row.reference,
+  }));
 }
 
 /** Renames the SKU of a deleted (hidden) product so the code can be used again. */
