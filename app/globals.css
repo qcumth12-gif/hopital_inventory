@@ -22,7 +22,7 @@
   --color-teal: var(--teal);
   --color-muted: var(--muted);
   --color-line: var(--line);
-  --font-sans: var(--font-sarabun), "Sarabun", "TH Sarabun New", "Noto Sans Thai", Tahoma, sans-serif;
+  --font-sans: var(--font-body), "Noto Sans Thai", Tahoma, sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -31,7 +31,7 @@ body {
   margin: 0;
   background: var(--canvas);
   color: var(--ink);
-  font-family: var(--font-sarabun), "Sarabun", "TH Sarabun New", "Noto Sans Thai", Tahoma, sans-serif;
+  font-family: var(--font-body), "Noto Sans Thai", Tahoma, sans-serif;
 }
 a { color: inherit; text-decoration: none; }
 button, input, select { font: inherit; }
@@ -672,3 +672,19 @@ span.stock-photo { color: var(--muted); opacity: .6; cursor: inherit; }
 .receive-new-hint { margin: 16px 0 0; font-size: 13px; color: var(--muted); text-align: center; }
 .receive-new-hint a, .empty-note a { color: var(--teal); font-weight: 650; }
 .withdraw-cart-add .button.primary { box-shadow: none; }
+
+/* Headings and the hospital name in Mitr. */
+h1, h2, h3, .brand-text strong, .page-header h1, .hero h1 { font-family: var(--font-heading), var(--font-body), sans-serif; }
+.page-header h1 { font-weight: 600; letter-spacing: -.01em; }
+/* Brand: each line stays on one line. */
+.brand-text { display: grid; min-width: 0; flex: 1 1 auto; line-height: 1.35; container-type: inline-size; }
+.brand-text strong, .brand-text small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The name (≈14.6 font-px wide per px of size in Mitr) scales to fill its box on one line. */
+.brand-text strong { font-size: clamp(10px, calc(100cqi / 14.9), 14px); font-weight: 500; letter-spacing: -.01em; }
+.brand .brand-text small { margin-top: 1px; font-size: 11.5px; }
+.brand-text small.brand-en { margin-top: 0; font-size: 10.5px; color: var(--muted); }
+.brand .brand-mark { width: 42px; height: 42px; }
+@media (max-width: 400px) {
+  .mobile-brand .brand-text small { display: none; }
+  .mobile-brand .brand-text strong { white-space: normal; font-size: 12px; line-height: 1.3; }
+}

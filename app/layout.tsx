@@ -1,16 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Sarabun } from "next/font/google";
+import { Anuphan, Mitr } from "next/font/google";
 import { AppShell } from "@/components/layout/AppShell";
 import { careName, hospitalName } from "@/lib/branding";
 import "./globals.css";
 
-// Sarabun (the web version of TH Sarabun New), self-hosted by next/font: no request to Google at runtime.
-const sarabun = Sarabun({
-  subsets: ["thai", "latin"],
-  weight: ["300", "400", "500", "600", "700", "800"],
-  display: "swap",
-  variable: "--font-sarabun",
-});
+// Anuphan for text, Mitr for headings and the hospital name; self-hosted by next/font (no request to Google at runtime).
+const anuphan = Anuphan({ subsets: ["thai", "latin"], display: "swap", variable: "--font-body" });
+const mitr = Mitr({ subsets: ["thai", "latin"], weight: ["400", "500", "600"], display: "swap", variable: "--font-heading" });
 
 export const metadata: Metadata = {
   title: `${careName} | ${hospitalName}`,
@@ -27,7 +23,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="th" className={`${sarabun.variable} h-full antialiased`}>
+    <html lang="th" className={`${anuphan.variable} ${mitr.variable} h-full antialiased`}>
       <body><AppShell>{children}</AppShell></body>
     </html>
   );

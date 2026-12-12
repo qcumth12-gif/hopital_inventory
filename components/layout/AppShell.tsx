@@ -5,7 +5,7 @@ import { HeartHandshake } from "lucide-react";
 import { MobileNav, SideNav } from "./SideNav";
 import { TopBar } from "./TopBar";
 import type { ReactNode } from "react";
-import { careName, hospitalName } from "@/lib/branding";
+import { careNameEn, careNameTh, hospitalName } from "@/lib/branding";
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
@@ -13,7 +13,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="sidebar">
         <Link href="/" className="brand">
           <Image src="/mth-logo.png" className="brand-mark" width={48} height={48} alt="" />
-          <span><strong>{hospitalName}</strong><small>{careName}</small></span>
+          <span className="brand-text"><strong>{hospitalName}</strong><small>{careNameTh}</small><small className="brand-en">{careNameEn}</small></span>
         </Link>
 
         <SideNav />
@@ -29,7 +29,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="topbar">
           <Link href="/" className="mobile-brand">
             <Image src="/mth-logo.png" className="brand-mark" width={48} height={48} alt="" />
-            <span><strong>{hospitalName}</strong><small>{careName}</small></span>
+            <span className="brand-text"><strong>{hospitalName}</strong><small>{careNameTh}</small><small className="brand-en">{careNameEn}</small></span>
           </Link>
           <TopBar />
           <LineProfile />
