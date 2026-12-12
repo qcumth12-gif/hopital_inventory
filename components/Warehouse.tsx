@@ -25,6 +25,7 @@ import { BarcodeSection, MissingBarcodes } from "./BarcodeSection";
 import { TransactionHistory } from "./TransactionHistory";
 import { UnknownBarcode } from "./UnknownBarcode";
 import { barcodeFromQuery } from "@/lib/add-product-link";
+import { initialStock } from "@/lib/initial-stock";
 import { monthKey, monthLabel, monthTotals, thaiDateTime, type HistoryRow } from "@/lib/movement-history";
 import { buildXlsx } from "@/lib/xlsx";
 import { withRequestIds, type CartItem } from "@/lib/withdraw-cart";
@@ -235,7 +236,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<{ key: string; id: string }>();
+  const [pending, setPending] = useState<{ key: string; id: string; receiveId: string }>();
   useEffect(() => () => {
     const audio = scanAudio.current;
     scanAudio.current = null;
@@ -325,14 +326,17 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     for (const key of ["minStock", "quantity"]) if (key in fields) fields[key] = Number(fields[key]);
     const plan = barcodePlan(newBarcode, fields.generateBarcode === "on");
     const labelName = String(fields.labelName ?? "");
+    const receiveNow = initialStock(fields.initialQuantity);
     delete fields.generateBarcode;
     delete fields.labelName;
+    delete fields.initialQuantity;
+    // A retry after a failure reuses the ids, so nothing is created or received twice.
+    const key = JSON.stringify([action, fields, receiveNow]);
+    const ids = pending?.key === key ? pending : { key, id: crypto.randomUUID(), receiveId: crypto.randomUUID() };
     void run(async () => {
       if (action === "createProduct" || action === "receiveStock" || action === "withdrawStock") {
-        const key = JSON.stringify([action, fields]);
-        const id = pending?.key === key ? pending.id : crypto.randomUUID();
-        setPending({ key, id });
-        fields.requestId = id;
+        setPending(ids);
+        fields.requestId = ids.id;
       }
       const result = await callWarehouse<{ item?: Product; transaction?: { balanceAfter?: number } }>(action, fields);
       if (action === "createProduct" && draftPhoto && result.item?.productId) {
@@ -344,6 +348,12 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         await callWarehouse("registerBarcode", { productId: created.productId, barcode: plan.barcode });
       } else if (created && plan.kind === "generate") {
         await saveLabel(created, labelName);
+      }
+      if (created && receiveNow) {
+        await callWarehouse("receiveStock", {
+          productId: created.productId, quantity: receiveNow, reference: "รับเข้าตอนเพิ่มสินค้า",
+          requestId: ids.receiveId,
+        });
       }
       if (created) setNewBarcode("");
       setPending(undefined);
@@ -358,7 +368,8 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       }
       setNotice("บันทึกเรียบร้อย");
       const moved = products.find((p) => p.productId === fields.productId);
-      celebrate(action, result.item?.productName ?? (moved ? `${moved.productName} × ${fields.quantity} ${moved.baseUnit}` : undefined));
+      celebrate(action, created && receiveNow ? `${created.productName} รับเข้า ${receiveNow} ${created.baseUnit}`
+        : result.item?.productName ?? (moved ? `${moved.productName} × ${fields.quantity} ${moved.baseUnit}` : undefined));
       refresh();
     });
   }
@@ -570,6 +581,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
           <label>หมวดหมู่<input name="category" required maxLength={100} defaultValue={editingProduct?.category} /></label>
           <label>หน่วยนับ<input name="baseUnit" required maxLength={50} defaultValue={editingProduct?.baseUnit} /></label>
           <label>ยอดขั้นต่ำ<input name="minStock" type="number" min="0" step="1" defaultValue={editingProduct?.minStock ?? 0} required /></label>
+          {!editingProduct && <label>จำนวนที่รับเข้า<input name="initialQuantity" type="number" min="0" step="1" inputMode="numeric" placeholder="เช่น 10 (เว้นว่างถ้ายังไม่มีของ)" /></label>}
         </div>
         {!editingProduct && <>
           <div className="form-grid">
