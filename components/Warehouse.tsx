@@ -23,6 +23,8 @@ import { ProductSummary } from "./ProductSummary";
 import { ProductEditDialog } from "./ProductEditDialog";
 import { BarcodeSection, MissingBarcodes } from "./BarcodeSection";
 import { TransactionHistory } from "./TransactionHistory";
+import { UnknownBarcode } from "./UnknownBarcode";
+import { barcodeFromQuery } from "@/lib/add-product-link";
 import { monthKey, monthLabel, monthTotals, thaiDateTime, type HistoryRow } from "@/lib/movement-history";
 import { buildXlsx } from "@/lib/xlsx";
 import { withRequestIds, type CartItem } from "@/lib/withdraw-cart";
@@ -211,6 +213,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   const [selectedProductId, setSelectedProductId] = useState("");
   const [newBarcode, setNewBarcode] = useState("");
   const [scanInput, setScanInput] = useState("");
+  const [unknownBarcode, setUnknownBarcode] = useState("");
   const [registerBarcodes, setRegisterBarcodes] = useState<Record<string, string>>({});
   const [scanTarget, setScanTarget] = useState<ScanTarget>();
   const [draftPhoto, setDraftPhoto] = useState("");
@@ -288,6 +291,19 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     }
     queueMicrotask(load);
   }, [reload]);
+
+  useEffect(() => {
+    // Arriving from the scan page's "เพิ่มสินค้านี้": fill in the scanned barcode.
+    if (mode !== "products") return;
+    const scanned = barcodeFromQuery(window.location.search);
+    if (!scanned) return;
+    queueMicrotask(() => {
+      setNewBarcode(scanned);
+      setNotice(`ใส่บาร์โค้ด ${scanned} ให้แล้ว กรอกชื่อและข้อมูลสินค้า แล้วกดบันทึก`);
+      window.history.replaceState(null, "", window.location.pathname);
+      document.querySelector<HTMLInputElement>('input[name="productName"]')?.focus();
+    });
+  }, [mode]);
 
   /** Refreshes the lists without holding the loading overlay open. */
   function refresh() {
@@ -376,7 +392,13 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     await run(async () => {
       setPreview(undefined);
       setSelected(undefined);
-      setSelected((await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item);
+      setUnknownBarcode("");
+      try {
+        setSelected((await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item);
+      } catch (cause) {
+        if (cause instanceof Error && cause.message === "BARCODE_NOT_FOUND") setUnknownBarcode(barcode);
+        else throw cause;
+      }
     });
   }
 
@@ -735,6 +757,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
           </button>
         </div>
       </form>}
+      {mode === "scan" && unknownBarcode && <UnknownBarcode barcode={unknownBarcode} />}
       {mode === "products" && <MissingBarcodes products={products} busy={busy} onGenerateAll={generateAll} />}
       {(mode === "products" || mode === "scan") &&
         (mode === "scan" ? selected ? [selected] : [] : products).map(product => <details key={product.productId} className="warehouse-product" open={mode === "scan"}>

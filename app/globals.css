@@ -623,3 +623,12 @@ span.stock-photo { color: var(--muted); opacity: .6; cursor: inherit; }
   .cal-mark { font-size: 9.5px; }
 }
 @media (prefers-reduced-motion: reduce) { .cal-card { animation: none; } }
+
+/* Scan page: barcode not in the system, offer to add it. */
+.unknown-barcode { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding: 14px 16px; border: 1px solid #f3c4bd; border-radius: 16px; background: #fdf1ef; color: #b42318; }
+.unknown-barcode > div { flex: 1; min-width: 180px; }
+.unknown-barcode strong { display: block; font-size: 15px; }
+.unknown-barcode p { margin: 2px 0 0; font-size: 13px; color: var(--navy); }
+.unknown-barcode code { font-weight: 700; word-break: break-all; }
+.unknown-barcode .button { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+@media (max-width: 650px) { .unknown-barcode .button { width: 100%; justify-content: center; } }
