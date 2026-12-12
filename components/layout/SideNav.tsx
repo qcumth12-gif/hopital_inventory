@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   Boxes, History, LayoutDashboard, Menu, PackageCheck, PackageMinus, PackagePlus, PanelLeftClose, PanelLeftOpen,
   ScanLine, ShieldCheck, Users, X, type LucideIcon,
@@ -122,6 +122,9 @@ export function MobileNav() {
     { href: "/receive", label: "รับ", icon: PackageCheck },
   ];
   const inBar = items.some(({ href }) => isActive(pathname, href));
+  // Slot the glass pill sits under: the open page's button, or "เมนู" (last) for other pages or while open.
+  const barIndex = items.findIndex(({ href }) => isActive(pathname, href));
+  const pillIndex = open || barIndex < 0 ? items.length : barIndex;
 
   useEffect(() => {
     if (!open) return;
@@ -143,7 +146,9 @@ export function MobileNav() {
 
   return (
     <>
-      <nav className="mobile-nav" aria-label="เมนูมือถือ">
+      <nav className="mobile-nav" aria-label="เมนูมือถือ" style={{ "--pill": pillIndex, "--slots": items.length + 1 } as CSSProperties}>
+        {/* The key replays the squish each time the pill moves to another slot. */}
+        <span className="mobile-nav-pill" aria-hidden="true"><span key={pillIndex} /></span>
         {items.map(({ href, label, icon: Icon }) => {
           const active = isActive(pathname, href);
           return (
