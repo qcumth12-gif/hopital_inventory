@@ -2,13 +2,16 @@
 
 import { Check, Crop, RotateCcw, ZoomIn } from "lucide-react";
 import { useRef, useState, type PointerEvent } from "react";
-import { clampOffset, coverScale, cropSource, type Offset } from "@/lib/crop-math";
+import { clampOffset, coverScale, cropPlacement, fitZoom, type Offset } from "@/lib/crop-math";
 
 // On-screen frame size: 280px, or less on narrow phones so the card never overflows.
 const frameSize = () => (typeof window === "undefined" ? 280 : Math.max(200, Math.min(280, window.innerWidth - 84)));
 const OUTPUT = 800; // saved photo size, px
 
-/** Square crop: drag to move, slider to zoom; returns a square JPEG (base64) that fits the product icon. */
+/**
+ * Square crop that starts with the whole photo as taken (white margins), so nothing is cut off
+ * unless the user zooms in. Drag to move, slider to zoom; returns a square JPEG (base64).
+ */
 export function PhotoCropper({ src, onDone, onCancel }: { src: string; onDone(jpegBase64: string): void; onCancel(): void }) {
   const image = useRef<HTMLImageElement | null>(null);
   const drag = useRef<{ x: number; y: number; start: Offset } | null>(null);
@@ -34,14 +37,14 @@ export function PhotoCropper({ src, onDone, onCancel }: { src: string; onDone(jp
   function confirm() {
     const img = image.current;
     if (!img || !size) return;
-    const { sx, sy, size: side } = cropSource(size.w, size.h, FRAME, zoom, offset);
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = Math.min(OUTPUT, side);
+    canvas.width = canvas.height = Math.min(OUTPUT, Math.round(FRAME / scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, sx, sy, side, side, 0, 0, canvas.width, canvas.height);
+    const { dx, dy, dw, dh } = cropPlacement(size.w, size.h, FRAME, zoom, offset, canvas.width);
+    ctx.drawImage(img, dx, dy, dw, dh);
     onDone(canvas.toDataURL("image/jpeg", 0.85).split(",")[1]);
   }
 
@@ -49,19 +52,24 @@ export function PhotoCropper({ src, onDone, onCancel }: { src: string; onDone(jp
     <div className="scanner-modal" role="dialog" aria-modal="true" aria-label="ครอปรูปสินค้า">
       <div className="scanner-modal-card cropper-card">
         <div className="scanner-modal-head"><strong><Crop size={18} /> ครอปรูปสินค้า</strong></div>
-        <p className="cropper-hint">ลากเพื่อเลื่อน และใช้แถบด้านล่างเพื่อซูม ให้สินค้าอยู่ในกรอบ</p>
+        <p className="cropper-hint">แสดงรูปเต็มตามที่ถ่าย กด &quot;ใช้รูปนี้&quot; ได้เลย หรือซูม/ลากถ้าต้องการตัดขอบ</p>
         <div className="cropper-frame" style={{ width: FRAME, height: FRAME }}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { drag.current = null; }}>
           {/* eslint-disable-next-line @next/next/no-img-element -- local data URL */}
           <img ref={image} src={src} alt="" draggable={false}
-            onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+            onLoad={(e) => {
+              const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+              setSize({ w, h });
+              setZoom(fitZoom(w, h)); // whole photo, exactly as taken
+              setOffset({ x: 0, y: 0 });
+            }}
             style={size ? {
               width: size.w * scale, height: size.h * scale,
               transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px))`,
             } : { visibility: "hidden" }} />
         </div>
         <label className="cropper-zoom"><ZoomIn size={16} aria-hidden="true" />
-          <input type="range" aria-label="ซูม" min="1" max="4" step="0.01" value={zoom}
+          <input type="range" aria-label="ซูม" min={size ? fitZoom(size.w, size.h) : 1} max="4" step="0.01" value={zoom}
             onChange={(e) => { const z = Number(e.target.value); setZoom(z); move(offset, z); }} />
         </label>
         <div className="toolbar cropper-actions">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampOffset, coverScale, cropSource } from "@/lib/crop-math";
+import { clampOffset, coverScale, cropPlacement, fitZoom } from "@/lib/crop-math";
 
 describe("crop math", () => {
   it("scales a portrait image so it covers the square frame", () => {
@@ -10,12 +10,21 @@ describe("crop math", () => {
     expect(clampOffset({ x: 40, y: 90 }, 600, 800, 300, 1)).toEqual({ x: 0, y: 50 });
     expect(clampOffset({ x: 0, y: -90 }, 600, 800, 300, 1)).toEqual({ x: 0, y: -50 });
   });
-  it("maps the frame back to a square in the source image", () => {
-    // centred, no zoom: the middle 600x600 of a 600x800 image
-    expect(cropSource(600, 800, 300, 1, { x: 0, y: 0 })).toEqual({ sx: 0, sy: 100, size: 600 });
-    // zoom 2: a 300x300 square in the centre
-    expect(cropSource(600, 800, 300, 2, { x: 0, y: 0 })).toEqual({ sx: 150, sy: 250, size: 300 });
-    // dragged down 50px on screen (scale .5): source moves up 100px
-    expect(cropSource(600, 800, 300, 1, { x: 0, y: 50 })).toEqual({ sx: 0, sy: 0, size: 600 });
+});
+
+describe("keeping the whole photo", () => {
+  it("starts at the zoom where the whole image fits the frame", () => {
+    expect(fitZoom(600, 800)).toBe(0.75); // 600x800 → 225x300 inside a 300 frame
+    expect(fitZoom(500, 500)).toBe(1);
+  });
+  it("places the image on the saved square: whole photo, white margins left and right", () => {
+    expect(cropPlacement(600, 800, 300, 0.75, { x: 0, y: 0 }, 600)).toEqual({ dx: 75, dy: 0, dw: 450, dh: 600 });
+  });
+  it("places a zoomed, dragged image the same as the frame shows it", () => {
+    // zoom 1 → 300x400 on screen; dragged down 50 → top edge at 0 on screen
+    expect(cropPlacement(600, 800, 300, 1, { x: 0, y: 50 }, 600)).toEqual({ dx: 0, dy: 0, dw: 600, dh: 800 });
+  });
+  it("keeps a smaller-than-frame image centred", () => {
+    expect(clampOffset({ x: 30, y: 30 }, 600, 800, 300, 0.75)).toEqual({ x: 0, y: 0 });
   });
 });

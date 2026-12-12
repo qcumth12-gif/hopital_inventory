@@ -12,13 +12,21 @@ export function clampOffset(offset: Offset, width: number, height: number, frame
   return { x: clamp(offset.x, maxX), y: clamp(offset.y, maxY) };
 }
 
-/** The square of the source image that the frame shows. */
-export function cropSource(width: number, height: number, frame: number, zoom: number, offset: Offset) {
+
+/** Zoom (relative to cover) at which the whole image fits inside the frame: nothing cut off. */
+export const fitZoom = (width: number, height: number) => Math.min(width, height) / Math.max(width, height);
+
+/**
+ * Where to draw the image on the saved square of `out` px so it matches the frame on screen.
+ * Drawing by destination (not a source rectangle) keeps any empty margin white in every browser.
+ */
+export function cropPlacement(width: number, height: number, frame: number, zoom: number, offset: Offset, out: number) {
   const scale = coverScale(width, height, frame) * zoom;
-  const size = frame / scale;
+  const k = out / frame;
   return {
-    sx: Math.round(width / 2 - size / 2 - offset.x / scale),
-    sy: Math.round(height / 2 - size / 2 - offset.y / scale),
-    size: Math.round(size),
+    dx: Math.round((frame / 2 + offset.x - (width * scale) / 2) * k),
+    dy: Math.round((frame / 2 + offset.y - (height * scale) / 2) * k),
+    dw: Math.round(width * scale * k),
+    dh: Math.round(height * scale * k),
   };
 }
