@@ -607,9 +607,9 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
             }} /></label>
             {draftPhoto && <button type="button" className="button ghost" onClick={() => setDraftPhoto("")}>ลบรูป</button>}
           </div>
-          {draftPhoto && <p><Image unoptimized src={`data:image/jpeg;base64,${draftPhoto}`} alt="ตัวอย่างรูปสินค้า" width={120} height={120} /></p>}
+          {draftPhoto && <figure className="draft-photo"><Image unoptimized src={`data:image/jpeg;base64,${draftPhoto}`} alt="ตัวอย่างรูปสินค้า" width={140} height={140} /><figcaption>รูปสินค้า</figcaption></figure>}
         </>}
-        <div className="toolbar">
+        <div className="toolbar form-submit">
           <button className="button primary" disabled={busy}>{editingProduct ? "บันทึกการแก้ไข" : "เพิ่มสินค้า"}</button>
           {editingProduct && <button type="button" className="button ghost" onClick={() => setEditingProduct(undefined)}>ยกเลิก</button>}
         </div>
@@ -690,7 +690,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
               }} /></label>
               {draftPhoto && <button type="button" className="button ghost" onClick={() => setDraftPhoto("")}>ลบรูป</button>}
             </div>
-            {draftPhoto && <p><Image unoptimized src={`data:image/jpeg;base64,${draftPhoto}`} alt="ตัวอย่างรูปสินค้า" width={120} height={120} /></p>}
+            {draftPhoto && <figure className="draft-photo"><Image unoptimized src={`data:image/jpeg;base64,${draftPhoto}`} alt="ตัวอย่างรูปสินค้า" width={140} height={140} /><figcaption>รูปสินค้า</figcaption></figure>}
           </form>
         ) : (
           <MovementCart
@@ -847,7 +847,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
           </>}
           </div>
         </details>)}
-      {mode === "products" && !products.length && <p>ยังไม่มีสินค้าในคลัง</p>}
+      {mode === "products" && !products.length && <p className="empty-note">ยังไม่มีสินค้าในคลัง</p>}
       {preview && <PhotoViewer {...preview} onClose={closePreview} />}
     </div>}
     {scanTarget && <BarcodeCamera onDetected={handleCameraDetected} onClose={() => {
