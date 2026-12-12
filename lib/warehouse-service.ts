@@ -409,7 +409,7 @@ async function barcodeAction(db: SupabaseClient, body: Body): Promise<Result> {
     const product = check(await db.from("products").select(PRODUCT_COLUMNS)
       .eq("product_id", match.product_id).eq("active", true).maybeSingle<ProductRow>());
     if (!product) fail("BARCODE_NOT_FOUND");
-    return { item: publicProduct(product) };
+    return { item: { ...publicProduct(product), photoUrl: await photoUrlOf(db, product.product_id), barcode: body.barcode } };
   }
 
   const product = await activeProduct(db, body.productId);
@@ -477,6 +477,15 @@ async function barcodesByProduct(db: SupabaseClient): Promise<Map<string, string
   const rows = await selectAll<{ product_id: string; barcode: string }>((from, to) =>
     db.from("barcodes").select("product_id, barcode").order("product_id").range(from, to));
   return new Map(rows.map((row) => [row.product_id, row.barcode]));
+}
+
+/** A signed link to one product's photo, valid for an hour; undefined if it has none. */
+async function photoUrlOf(db: SupabaseClient, productId: string): Promise<string | undefined> {
+  const row = check(await db.from("product_photos").select("file_path").eq("product_id", productId)
+    .maybeSingle<{ file_path: string }>());
+  if (!row) return undefined;
+  const signed = await db.storage.from(PHOTO_BUCKET).createSignedUrl(row.file_path, 3600);
+  return signed.error ? undefined : signed.data?.signedUrl;
 }
 
 /** Product id → a signed link to its photo, valid for an hour, in one storage call. */

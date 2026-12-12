@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { runWarehouseAction } from "@/lib/warehouse-service";
+import { fakeSupabase } from "./support/fake-supabase";
+
+const ADMIN = "U" + "a".repeat(32);
+const setup = (photos: Record<string, unknown>[]) => fakeSupabase({
+  warehouse_users: [{ line_user_id: ADMIN, display_name: "A", role: "ADMIN", active: true }],
+  products: [{ product_id: "p1", sku: "MTH-0001", product_name: "Senka", category: "เวชภัณฑ์", base_unit: "ชิ้น", min_stock: 0, active: true, balance: 5 }],
+  barcodes: [{ barcode: "4550516621269", product_id: "p1", file_path: "p1.png" }],
+  product_photos: photos,
+});
+const lookup = (db: ReturnType<typeof setup>) =>
+  runWarehouseAction(db.client as unknown as SupabaseClient, { action: "lookupBarcode", barcode: "4550516621269" }, ADMIN);
+
+describe("lookupBarcode", () => {
+  it("includes the product photo so the scan page shows its picture", async () => {
+    const { item } = await lookup(setup([{ product_id: "p1", file_path: "p1/x.jpg" }])) as { item: { photoUrl?: string; barcode?: string } };
+    expect(item.photoUrl).toBe("https://signed/product-photos/p1/x.jpg");
+    expect(item.barcode).toBe("4550516621269");
+  });
+  it("works without a photo", async () => {
+    const { item } = await lookup(setup([])) as { item: { photoUrl?: string } };
+    expect(item.photoUrl).toBeUndefined();
+  });
+});

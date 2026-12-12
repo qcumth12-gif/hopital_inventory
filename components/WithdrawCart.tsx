@@ -4,6 +4,7 @@ import { ClipboardCheck, Minus, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { addToCart, cartProblems, removeFromCart, setCartQuantity, type CartItem } from "@/lib/withdraw-cart";
 import { ProductPicker, type PickerProduct } from "./ProductPicker";
+import { ProductThumb } from "./ProductThumb";
 
 export type MovementKind = "withdraw" | "receive";
 
@@ -31,6 +32,7 @@ export function MovementCart({ kind = "withdraw", products, cart, onCartChange, 
   const [quantity, setQuantity] = useState("1");
   const [reference, setReference] = useState("");
   const [reviewing, setReviewing] = useState(false);
+  const photoOf = (productId: string) => products.find((p) => p.productId === productId)?.photoUrl;
   const selected = products.find((p) => p.productId === selectedId);
   const t = TEXT[kind];
   // Receiving has no stock limit; only whole numbers from 1.
@@ -63,6 +65,7 @@ export function MovementCart({ kind = "withdraw", products, cart, onCartChange, 
         <ul className="withdraw-cart-list">
           {cart.map((item) => (
             <li key={item.productId} data-testid="cart-line">
+              <ProductThumb photoUrl={photoOf(item.productId)} name={item.productName} size={44} />
               <div><strong>{item.productName}</strong>
                 <small>คงเหลือ {products.find((p) => p.productId === item.productId)?.quantity ?? 0} {item.baseUnit}</small></div>
               <div className="withdraw-cart-qty">
@@ -98,7 +101,7 @@ export function MovementCart({ kind = "withdraw", products, cart, onCartChange, 
               <thead><tr><th>สินค้า</th><th className="num">จำนวน</th><th aria-label="ลบ" /></tr></thead>
               <tbody>{cart.map((item) => (
                 <tr key={item.productId}>
-                  <td>{item.productName}</td>
+                  <td><span className="summary-product"><ProductThumb photoUrl={photoOf(item.productId)} name={item.productName} size={32} />{item.productName}</span></td>
                   <td className="num">
                     <input className="summary-qty" type="number" min="1" step="1" aria-label={`จำนวน ${item.productName}`} value={item.quantity}
                       onChange={(e) => onCartChange(setCartQuantity(cart, item.productId, Number(e.target.value)))} /> {item.baseUnit}

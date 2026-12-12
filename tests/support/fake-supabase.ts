@@ -67,7 +67,10 @@ export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions
   return {
     client: {
       from: query,
-      storage: { from: (bucket: string) => ({ remove: async (paths: string[]) => { removed.push(...paths.map((p) => `${bucket}/${p}`)); return { data: [], error: null }; } }) },
+      storage: { from: (bucket: string) => ({
+        remove: async (paths: string[]) => { removed.push(...paths.map((p) => `${bucket}/${p}`)); return { data: [], error: null }; },
+        createSignedUrl: async (path: string) => ({ data: { signedUrl: `https://signed/${bucket}/${path}` }, error: null }),
+      }) },
       rpc: async () => ({ data: null, error: { code: "XX", message: "rpc not faked" } }),
     },
     tables,

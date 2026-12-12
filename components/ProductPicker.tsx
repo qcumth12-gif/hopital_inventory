@@ -1,9 +1,10 @@
 "use client";
 
-import { PackageSearch, ScanLine, Search } from "lucide-react";
+import { ProductThumb } from "./ProductThumb";
+import { ScanLine, Search } from "lucide-react";
 import { useMemo, useState, type KeyboardEvent } from "react";
 
-export type PickerProduct = { productId: string; sku: string; productName: string; baseUnit: string; quantity: number };
+export type PickerProduct = { productId: string; sku: string; productName: string; baseUnit: string; quantity: number; photoUrl?: string };
 
 type Props = {
   products: PickerProduct[];
@@ -58,7 +59,8 @@ export function ProductPicker({ products, selectedId, onSelect, onLookupBarcode,
         <ul className="product-picker-list" role="listbox" aria-label="ผลการค้นหา">
           {matches.map((p) => (
             <li key={p.productId} role="option" aria-selected={p.productId === selectedId} onClick={() => choose(p.productId)}>
-              <strong>{p.productName}</strong><small>{p.sku} · คงเหลือ {p.quantity} {p.baseUnit}</small>
+              <ProductThumb photoUrl={p.photoUrl} name={p.productName} size={36} />
+              <div><strong>{p.productName}</strong><small>คงเหลือ {p.quantity} {p.baseUnit}</small></div>
             </li>
           ))}
         </ul>
@@ -66,8 +68,8 @@ export function ProductPicker({ products, selectedId, onSelect, onLookupBarcode,
       {message && <p className="stock-note" role="status">{message}</p>}
       {selected ? (
         <div className="product-picker-chosen">
-          <PackageSearch size={20} aria-hidden="true" />
-          <div><strong>{selected.productName}</strong><small>{selected.sku} · คงเหลือ {selected.quantity} {selected.baseUnit}</small></div>
+          <ProductThumb photoUrl={selected.photoUrl} name={selected.productName} size={56} />
+          <div><strong>{selected.productName}</strong><small>คงเหลือ {selected.quantity} {selected.baseUnit}</small></div>
         </div>
       ) : (
         <p className="product-picker-empty">ยังไม่ได้เลือกสินค้า: สแกนหรือพิมพ์ค้นหาด้านบน</p>

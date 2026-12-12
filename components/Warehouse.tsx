@@ -760,7 +760,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       {mode === "scan" && unknownBarcode && <UnknownBarcode barcode={unknownBarcode} />}
       {mode === "products" && <MissingBarcodes products={products} busy={busy} onGenerateAll={generateAll} />}
       {(mode === "products" || mode === "scan") &&
-        (mode === "scan" ? selected ? [selected] : [] : products).map(product => <details key={product.productId} className="warehouse-product" open={mode === "scan"}>
+        (mode === "scan" ? selected ? [selected] : [] : products).map(product => <details key={product.productId} className={`warehouse-product${mode === "scan" ? " scan-result" : ""}`} open={mode === "scan"}>
           <ProductSummary product={product} onShowPhoto={() => void run(() => showPhoto(product))} />
           <div className="product-card-body">
           <section className="product-card-section">
