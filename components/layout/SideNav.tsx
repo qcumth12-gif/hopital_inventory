@@ -164,8 +164,9 @@ export function MobileNav() {
               <strong>เมนูทั้งหมด</strong>
               <button type="button" aria-label="ปิดเมนู" onClick={() => setOpen(false)}><X size={20} /></button>
             </div>
+            {/* Pages already on the bottom bar are left out. */}
             <p className="nav-group">งานประจำวัน</p>
-            <div className="mobile-menu-grid">{staffNav.map(tile)}</div>
+            <div className="mobile-menu-grid">{staffNav.filter(({ href }) => !items.some((item) => item.href === href)).map(tile)}</div>
             {role === "ADMIN" && <>
               <p className="nav-group">ผู้ดูแลระบบ</p>
               <div className="mobile-menu-grid">{adminNav.map(tile)}</div>

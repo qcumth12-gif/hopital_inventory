@@ -63,6 +63,9 @@ describe("AppShell", () => {
     const sheet = await screen.findByRole("dialog", { name: "เมนูทั้งหมด" });
     expect(within(sheet).getByRole("link", { name: "เพิ่มสินค้า" })).toHaveAttribute("aria-current", "page");
     expect(within(sheet).getByRole("link", { name: "จัดการผู้ใช้" })).toHaveAttribute("href", "/admin/users");
+    for (const onBar of ["ภาพรวม", "ค้นหาบาร์โค้ด", "สต็อก", "เบิกของ", "รับเข้าคลัง"]) {
+      expect(within(sheet).queryByRole("link", { name: onBar })).toBeNull();
+    }
     fireEvent.click(within(sheet).getByRole("link", { name: "จัดการผู้ใช้" }));
     expect(screen.queryByRole("dialog", { name: "เมนูทั้งหมด" })).toBeNull();
   });
