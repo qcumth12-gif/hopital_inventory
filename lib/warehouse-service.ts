@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import { isLegacyGeneratedBarcode, newInternalEan13 } from "./ean13";
 import { cleanScannedCode, MAX_BARCODE_LENGTH } from "./scanned-code";
 import { canPerform } from "./permissions";
@@ -28,6 +28,7 @@ function fail(code: string): never {
 
 const PHOTO_BUCKET = "product-photos";
 const BARCODE_BUCKET = "barcode-labels";
+const EVIDENCE_BUCKET = "withdraw-evidence";
 const MAX_INT = 2_147_483_647;
 // Codes the database functions raise on purpose; anything else is an internal error.
 const DATABASE_CODES = new Set([
@@ -47,6 +48,8 @@ interface ProductRow {
   min_stock: number;
   active: boolean;
   balance: number;
+  /** Only once the 2026-12-21 SQL update has added the column. */
+  expiry_date?: string | null;
 }
 
 interface UserRow {
@@ -96,6 +99,18 @@ export function warehouseText(value: unknown, maxLength: number): string {
   return text;
 }
 
+/** An expiry date from a form: "" clears it (null), else it must be a real YYYY-MM-DD date. */
+export function expiryValue(value: unknown): string | null {
+  if (value === null || value === "") return null;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) fail("INVALID_DATE");
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) fail("INVALID_DATE");
+  return value;
+}
+
+/** The column is missing until the 2026-12-21 SQL update is run. */
+const missingColumn = (error: PostgrestError | null) => !!error && (error.code === "42703" || error.code === "PGRST204");
+
 export function warehouseInteger(value: unknown, minimum: number): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum || value > MAX_INT) {
     fail("INVALID_QUANTITY");
@@ -128,10 +143,12 @@ function publicProduct(row: ProductRow) {
     minStock: row.min_stock,
     active: row.active,
     quantity: row.balance,
+    expiryDate: row.expiry_date ?? undefined,
   };
 }
 
-const PRODUCT_COLUMNS = "product_id, sku, product_name, category, base_unit, min_stock, active, balance";
+// "*" so the optional expiry_date column is read once it exists, and nothing breaks before.
+const PRODUCT_COLUMNS = "*";
 
 /** PostgREST caps a response (1000 rows by default), so long lists are read in pages. */
 async function selectAll<T>(
@@ -275,6 +292,13 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
         p_min_stock: fields.minStock,
         p_fingerprint: JSON.stringify({ sku, ...fields }),
       }));
+      const expiry = body.expiryDate === undefined ? null : expiryValue(body.expiryDate);
+      if (expiry && item && typeof item === "object" && "productId" in item) {
+        const saved = await db.from("products").update({ expiry_date: expiry }).eq("product_id", (item as { productId: string }).productId).select("product_id");
+        if (missingColumn(saved.error)) fail("EXPIRY_NEEDS_SQL");
+        check(saved);
+        return { item: { ...(item as object), expiryDate: expiry } };
+      }
       return { item };
     }
     case "updateProduct": {
@@ -285,11 +309,13 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
         category: warehouseText(body.category, 100),
         base_unit: warehouseText(body.baseUnit, 50),
         min_stock: warehouseInteger(body.minStock, 0),
+        ...(body.expiryDate !== undefined ? { expiry_date: expiryValue(body.expiryDate) } : {}),
       };
       await freeHiddenSku(db, changes.sku);
       const result = await db.from("products").update(changes)
         .eq("product_id", productId).eq("active", true).select(PRODUCT_COLUMNS).maybeSingle<ProductRow>();
       if (isUniqueViolation(result.error)) fail("DUPLICATE_SKU");
+      if (missingColumn(result.error)) fail("EXPIRY_NEEDS_SQL");
       const row = check(result);
       if (!row) fail("PRODUCT_NOT_FOUND");
       return { item: publicProduct(row) };
@@ -302,8 +328,11 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
       const reference = body.reference === undefined || body.reference === "" ? "" : warehouseText(body.reference, 160);
       // Same fingerprint layout as the Apps Script ledger, so migrated request IDs still match.
       const fingerprint = JSON.stringify(type === "IN" ? { productId, quantity, reference } : { type, productId, quantity, reference });
+      const requestId = warehouseText(body.requestId, 100);
+      // A withdrawal needs a photo of the expiry date on the box; it is stored before the stock moves.
+      const evidencePath = type === "OUT" ? await storeEvidence(db, requestId, body.evidenceJpeg) : "";
       const transaction = check(await db.rpc("warehouse_record_movement", {
-        p_request_id: warehouseText(body.requestId, 100),
+        p_request_id: requestId,
         p_product_id: productId,
         p_type: type,
         p_quantity: quantity,
@@ -311,8 +340,19 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
         p_fingerprint: fingerprint,
         p_actor: actor.line_user_id,
       }));
+      if (evidencePath) {
+        const transactionId = (transaction as { transactionId?: string } | null)?.transactionId;
+        if (!transactionId) throw new Error("Movement has no id");
+        // A retried request keeps the evidence it already has.
+        check(await db.from("withdrawal_evidence").upsert({ transaction_id: transactionId, file_path: evidencePath },
+          { onConflict: "transaction_id", ignoreDuplicates: true }));
+      }
       return { transaction };
     }
+    case "listWithdrawals":
+      return listWithdrawals(db);
+    case "acknowledgeWithdrawals":
+      return acknowledgeWithdrawals(db, body.transactionIds, actor);
     case "deleteProduct":
       return deleteProduct(db, body.productId);
     case "lookupBarcode":
@@ -387,6 +427,83 @@ async function movementRows(db: SupabaseClient, range?: { from: string; to: stri
     balanceAfter: row.balance_after,
     reference: row.reference,
   }));
+}
+
+/**
+ * Saves the photo of a withdrawal's expiry date as WebP, named after the request so a retry
+ * overwrites the same file. Fails before any stock moves if there is no photo, or if the
+ * evidence store does not exist yet (the 2026-12-21 SQL update).
+ */
+async function storeEvidence(db: SupabaseClient, requestId: string, jpeg: unknown): Promise<string> {
+  if (typeof jpeg !== "string" || !jpeg) fail("EVIDENCE_REQUIRED");
+  if (jpeg.length > 1_500_000 || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(jpeg)) fail("INVALID_IMAGE");
+  let image: Buffer;
+  try {
+    image = await toWebp(Buffer.from(jpeg, "base64"), 1280, 78);
+  } catch {
+    fail("INVALID_IMAGE");
+  }
+  const name = createHash("sha256").update(requestId).digest("hex").slice(0, 32);
+  const path = `${bangkokDay(new Date()).slice(0, 7)}/${name}.webp`;
+  const upload = await db.storage.from(EVIDENCE_BUCKET).upload(path, image, { contentType: "image/webp", upsert: true });
+  if (upload.error) {
+    if (/bucket|not found/i.test(upload.error.message ?? "")) fail("EVIDENCE_NEEDS_SQL");
+    throw new Error("Storage upload failed");
+  }
+  return path;
+}
+
+type EvidenceRow = { transaction_id: string; file_path: string; created_at: string; acknowledged_at: string | null; acknowledged_by: string | null };
+
+/** Withdrawals with their expiry-date photo, for the admin to review: waiting ones first, then the newest. */
+async function listWithdrawals(db: SupabaseClient): Promise<Result> {
+  const evidence = await selectAll<EvidenceRow>((from, to) => db.from("withdrawal_evidence")
+    .select("transaction_id, file_path, created_at, acknowledged_at, acknowledged_by").order("created_at", { ascending: false }).range(from, to));
+  if (!evidence.length) return { items: [] };
+  const ids = evidence.map((row) => row.transaction_id);
+  const transactions: Record<string, unknown>[] = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    transactions.push(...(check(await db.from("inventory_transactions")
+      .select("transaction_id, created_at, product_id, product_name, quantity, reference, actor_line_user_id")
+      .in("transaction_id", ids.slice(i, i + 200))) ?? []));
+  }
+  const productIds = [...new Set(transactions.map((t) => t.product_id).filter(Boolean) as string[])];
+  const products = productIds.length ? (check(await db.from("products").select(PRODUCT_COLUMNS).in("product_id", productIds)) ?? []) as ProductRow[] : [];
+  const users = await selectAll<UserRow>((from, to) => db.from("warehouse_users").select("line_user_id, display_name, role, active").order("line_user_id").range(from, to));
+  const signed = await db.storage.from(EVIDENCE_BUCKET).createSignedUrls(evidence.map((row) => row.file_path), 3600);
+  const urlOf = new Map((signed.data ?? []).filter((s) => s.signedUrl).map((s) => [s.path, s.signedUrl]));
+  const nameOf = (id: unknown) => users.find((u) => u.line_user_id === id)?.display_name ?? "";
+  const items = evidence.flatMap((row) => {
+    const t = transactions.find((x) => x.transaction_id === row.transaction_id);
+    if (!t) return [];
+    const product = products.find((p) => p.product_id === t.product_id);
+    return [{
+      transactionId: row.transaction_id,
+      timestamp: new Date(t.created_at as string).toISOString(),
+      productId: t.product_id,
+      productName: t.product_name,
+      sku: product?.sku ?? "",
+      unit: product?.base_unit ?? "",
+      expiryDate: product?.expiry_date ?? undefined,
+      quantity: t.quantity,
+      reference: t.reference,
+      operator: nameOf(t.actor_line_user_id),
+      photoUrl: urlOf.get(row.file_path),
+      acknowledgedAt: row.acknowledged_at ?? undefined,
+      acknowledgedBy: row.acknowledged_by ? nameOf(row.acknowledged_by) : undefined,
+    }];
+  });
+  items.sort((a, b) => Number(!!a.acknowledgedAt) - Number(!!b.acknowledgedAt) || b.timestamp.localeCompare(a.timestamp));
+  return { items };
+}
+
+/** The admin has seen these withdrawals' photos: mark them acknowledged (once; the first admin is kept). */
+async function acknowledgeWithdrawals(db: SupabaseClient, ids: unknown, actor: UserRow): Promise<Result> {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 500 || !ids.every((id) => typeof id === "string" && id.length <= 100)) fail("INVALID_INPUT");
+  const now = new Date().toISOString();
+  const done = check(await db.from("withdrawal_evidence").update({ acknowledged_at: now, acknowledged_by: actor.line_user_id })
+    .in("transaction_id", ids as string[]).is("acknowledged_at", null).select("transaction_id")) ?? [];
+  return { acknowledged: done.length, acknowledgedAt: now };
 }
 
 /** Renames the SKU of a deleted (hidden) product so the code can be used again. */

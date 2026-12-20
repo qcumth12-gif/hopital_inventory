@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Boxes, Camera, History, LayoutDashboard, PackageCheck, PackageMinus, PackagePlus, ScanLine, Users, type LucideIcon } from "lucide-react";
+import { Boxes, Camera, ClipboardCheck, History, LayoutDashboard, PackageCheck, PackageMinus, PackagePlus, ScanLine, Users, type LucideIcon } from "lucide-react";
 import { BarcodeCamera } from "./BarcodeCamera";
 import { PhotoCamera } from "./PhotoCamera";
 import { PhotoCropper } from "./PhotoCropper";
@@ -27,6 +27,9 @@ import { ProductEditDialog } from "./ProductEditDialog";
 import { ChoiceField } from "./ChoiceField";
 import { ProductThumb } from "./ProductThumb";
 import { ScanSearch, searchProducts } from "./ScanSearch";
+import { WithdrawalReview, type Withdrawal } from "./WithdrawalReview";
+import { EvidenceCapture } from "./EvidenceCapture";
+import { ExpiryBadge } from "./ExpiryBadge";
 import { choiceOptions, DEFAULT_CATEGORIES, DEFAULT_UNITS } from "@/lib/choice-options";
 import { BarcodeSection, MissingBarcodes } from "./BarcodeSection";
 import { TransactionHistory } from "./TransactionHistory";
@@ -39,11 +42,11 @@ import { withRequestIds, type CartItem } from "@/lib/withdraw-cart";
 
 type Product = {
   productId: string; sku: string; productName: string; category: string;
-  baseUnit: string; quantity: number; minStock: number; photoUrl?: string; barcode?: string; barcodes?: string[];
+  baseUnit: string; quantity: number; minStock: number; photoUrl?: string; barcode?: string; barcodes?: string[]; expiryDate?: string;
 };
 type User = { lineUserId: string; displayName: string; role: "ADMIN" | "STAFF"; active: boolean };
 type Movement = HistoryRow;
-type Mode = "overview" | "stock" | "products" | "receive" | "withdraw" | "users" | "scan" | "transactions";
+type Mode = "overview" | "stock" | "products" | "receive" | "withdraw" | "users" | "scan" | "transactions" | "withdrawals";
 type ScanTarget =
   | { kind: "lookup" }
   | { kind: "selectProduct" }
@@ -52,7 +55,10 @@ type ScanTarget =
   | { kind: "stockSearch"; resolve(code: string | undefined): void };
 type PhotoTarget =
   | { kind: "draft" }
-  | { kind: "product"; product: Product };
+  | { kind: "product"; product: Product }
+  /** Photo of the expiry date on the box, as evidence for a withdrawal (cart line or scan page). */
+  | { kind: "evidence"; productId: string }
+  | { kind: "scanEvidence" };
 
 function playScanTone(audio: AudioContext | null) {
   playTone(audio, 1800, 0);
@@ -86,12 +92,12 @@ function playTone(audio: AudioContext | null, frequency: number, delay: number) 
 const titles = {
   overview: "ภาพรวมคลังเวชภัณฑ์", stock: "ยอดคงเหลือในคลัง", products: "เพิ่มสินค้า", receive: "รับสินค้าเข้าคลัง",
   withdraw: "เบิกของออกจากคลัง", users: "จัดการผู้ใช้", scan: "ค้นหาด้วยบาร์โค้ด",
-  transactions: "ประวัติรับเข้า / เบิกออก",
+  transactions: "ประวัติรับเข้า / เบิกออก", withdrawals: "ตรวจหลักฐานการเบิก",
 };
 // Same icons as the sidebar, so a page header matches its menu item.
 const icons: Record<Mode, LucideIcon> = {
   overview: LayoutDashboard, stock: Boxes, products: PackagePlus, receive: PackageCheck,
-  withdraw: PackageMinus, users: Users, scan: ScanLine, transactions: History,
+  withdraw: PackageMinus, users: Users, scan: ScanLine, transactions: History, withdrawals: ClipboardCheck,
 };
 const messages: Record<string, string> = {
   UNAUTHORIZED: "กรุณาเข้าสู่ระบบด้วย LINE",
@@ -105,6 +111,10 @@ const messages: Record<string, string> = {
   LAST_ADMIN_REQUIRED: "ต้องมีผู้ดูแลที่ใช้งานได้อย่างน้อยหนึ่งคน",
   BARCODE_NOT_FOUND: "ไม่พบสินค้าจากบาร์โค้ดนี้",
   BARCODE_ALREADY_ASSIGNED: "บาร์โค้ดหรือสินค้านี้มีการผูกแล้ว",
+  EVIDENCE_REQUIRED: "กรุณาถ่ายรูปวันหมดอายุข้างกล่องก่อนเบิก",
+  EVIDENCE_NEEDS_SQL: "ยังเก็บรูปหลักฐานการเบิกไม่ได้: รัน SQL ไฟล์ 20261221000000_expiry_and_withdraw_evidence.sql ใน Supabase ก่อน",
+  EXPIRY_NEEDS_SQL: "ยังบันทึกวันหมดอายุไม่ได้: รัน SQL ไฟล์ 20261221000000_expiry_and_withdraw_evidence.sql ใน Supabase ก่อน",
+  INVALID_DATE: "วันที่ไม่ถูกต้อง",
   WEBP_NEEDS_SQL: "พื้นที่เก็บรูปยังไม่รับไฟล์ WebP: รัน SQL ไฟล์ 20261212000002_webp_photos.sql ใน Supabase ก่อน",
   ONE_BARCODE_ONLY: "ฐานข้อมูลยังรับได้สินค้าละ 1 บาร์โค้ด: รัน SQL ไฟล์ 20261212000001_multiple_barcodes.sql ใน Supabase ก่อน",
   USER_ALREADY_EXISTS: "บัญชีนี้มีอยู่ในระบบแล้ว",
@@ -226,6 +236,9 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   // Only for products with no barcode on the box; off unless ticked, so a real barcode is never replaced.
   const [generateNew, setGenerateNew] = useState(false);
   const [scanInput, setScanInput] = useState("");
+  const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
+  // Photo of the expiry date on the box, for the scan page's withdrawal.
+  const [scanEvidence, setScanEvidence] = useState("");
   // Bumped to start the scan page's camera afresh for the next item.
   const [cameraRound, setCameraRound] = useState(0);
   const [unknownBarcode, setUnknownBarcode] = useState("");
@@ -268,7 +281,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   }
   const reload = useCallback(async () => {
     // One request per page: every reply also carries the signed-in user (actor).
-    const action = mode === "users" ? "listUsers" : mode === "transactions" ? "listTransactions"
+    const action = mode === "users" ? "listUsers" : mode === "transactions" ? "listTransactions" : mode === "withdrawals" ? "listWithdrawals"
       : mode === "overview" ? "getDashboard"
       : mode === "stock" || mode === "withdraw" || mode === "products" || mode === "receive" || mode === "scan" ? "listProducts"
       : "getCurrentUser";
@@ -290,6 +303,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     }
     if (action === "listUsers") setUsers(result.items as User[]);
     else if (action === "listTransactions") setMovements(result.items as Movement[]);
+    else if (action === "listWithdrawals") setWithdrawals(result.items as Withdrawal[]);
     else if (action === "listProducts") setProducts(result.items as Product[]);
     else if (action === "getDashboard") { setProducts(result.items as Product[]); setOverview({ daily: result.daily ?? [], monthIn: result.monthIn ?? 0, monthOut: result.monthOut ?? 0, prevMonthIn: result.prevMonthIn ?? 0, prevMonthOut: result.prevMonthOut ?? 0, recent: result.recent ?? [] }); }
   }, [mode]);
@@ -338,6 +352,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     const form = event.currentTarget;
     const fields: Record<string, unknown> = Object.fromEntries(new FormData(form));
     for (const key of ["minStock", "quantity"]) if (key in fields) fields[key] = Number(fields[key]);
+    if (action === "withdrawStock") fields.evidenceJpeg = scanEvidence;
     const plan = barcodePlan(newBarcode, fields.generateBarcode === "on");
     const labelName = String(fields.labelName ?? "");
     const receiveNow = initialStock(fields.initialQuantity);
@@ -379,6 +394,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       if (action === "withdrawStock" && mode === "scan") {
         setSelected(undefined);
         setScanInput("");
+        setScanEvidence("");
       }
       setNotice("บันทึกเรียบร้อย");
       const moved = products.find((p) => p.productId === fields.productId);
@@ -391,7 +407,22 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
   function handlePhotoCaptured(jpeg: string) {
     const target = photoTarget;
     setPhotoTarget(undefined);
-    if (target) setCropping({ src: `data:image/jpeg;base64,${jpeg}`, target });
+    if (target && !keepEvidence(target, jpeg)) setCropping({ src: `data:image/jpeg;base64,${jpeg}`, target });
+  }
+
+  /** Evidence photos are kept as taken (no crop). Returns false for product photos. */
+  function keepEvidence(target: PhotoTarget, jpeg: string) {
+    if (target.kind === "evidence") {
+      setCart((lines) => lines.map((line) => line.productId === target.productId ? { ...line, evidence: jpeg } : line));
+      return true;
+    }
+    if (target.kind === "scanEvidence") { setScanEvidence(jpeg); return true; }
+    return false;
+  }
+
+  /** An evidence photo chosen from the device instead of taken now. */
+  async function evidenceFromFile(file: File, target: PhotoTarget) {
+    keepEvidence(target, await resizePhoto(file));
   }
 
   /** A chosen file goes through the same square crop as a camera photo. */
@@ -404,7 +435,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     if (target.kind === "draft") {
       setDraftPhoto(jpeg);
       setNotice("ถ่ายรูปสินค้าแล้ว (จะบันทึกเมื่อกดสร้างสินค้า)");
-    } else {
+    } else if (target.kind === "product") {
       void run(async () => {
         const { photoUrl } = await callWarehouse<{ photoUrl?: string }>("setProductPhoto", { productId: target.product.productId, jpeg });
         // Show the photo just saved (the product's old link points at the replaced file), then reload the list.
@@ -526,6 +557,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         for (const item of queue) {
           await callWarehouse(action, {
             productId: item.productId, quantity: item.quantity, reference, requestId: item.requestId,
+            ...(kind === "withdraw" ? { evidenceJpeg: item.evidence } : {}),
           });
           done.push(item);
           queue = queue.filter((line) => line !== item);
@@ -656,7 +688,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     setPreview({ url: `data:${photo.mime};base64,${photo.data}`, name: product.productName });
   }
 
-  const adminMode = mode === "users" || mode === "transactions";
+  const adminMode = mode === "users" || mode === "transactions" || mode === "withdrawals";
   const allowed = !!actor && (!adminMode || actor.role === "ADMIN");
   return <>
     {mode !== "overview" && <PageHeader icon={icons[mode]} title={titles[mode]} description="คลังเวชภัณฑ์ MAIN" />}
@@ -698,6 +730,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
           <ChoiceField label="หมวดหมู่" name="category" maxLength={100} options={categoryOptions} defaultValue={editingProduct?.category} />
           <ChoiceField label="หน่วยนับ" name="baseUnit" maxLength={50} options={unitOptions} defaultValue={editingProduct?.baseUnit} />
           <label>ยอดขั้นต่ำ<input name="minStock" type="number" min="0" step="1" defaultValue={editingProduct?.minStock ?? 0} required /></label>
+          <label>วันหมดอายุ (ถ้ามี)<input name="expiryDate" type="date" defaultValue={editingProduct?.expiryDate ?? ""} /></label>
           {!editingProduct && <label>จำนวนที่รับเข้า<input name="initialQuantity" type="number" min="0" step="1" inputMode="numeric" placeholder="เช่น 10 (เว้นว่างถ้ายังไม่มีของ)" /></label>}
         </div>
         {!editingProduct && <>
@@ -763,8 +796,15 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         onLookupBarcode={async (barcode) => (await callWarehouse<{ item: Product }>("lookupBarcode", { barcode })).item}
         onScan={() => { prepareScanAudio(); setScanTarget({ kind: "selectProduct" }); }}
         busy={busy}
+        onEvidence={(productId) => setPhotoTarget({ kind: "evidence", productId })}
+        onEvidenceFile={(productId, file) => void run(() => evidenceFromFile(file, { kind: "evidence", productId }))}
         onConfirm={(reference) => confirmMovement("withdraw", reference)}
       />}
+      {mode === "withdrawals" && <WithdrawalReview rows={withdrawals} busy={busy} onAcknowledge={(ids) => void run(async () => {
+        const { acknowledged } = await callWarehouse<{ acknowledged: number }>("acknowledgeWithdrawals", { transactionIds: ids });
+        setNotice(`รับทราบแล้ว ${acknowledged} รายการ ✅`);
+        await reload();
+      })} />}
       {mode === "users" && <>
         <form key={editing?.lineUserId ?? "new"} onSubmit={event => submit(event, editing ? "updateUser" : "createUser")}>
           <div className="form-grid">
@@ -813,7 +853,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       {mode === "scan" && !selected && !unknownBarcode && !scanInput.trim() && <BarcodeCamera key={cameraRound} inline title="สแกนบาร์โค้ด"
         onDetected={(code) => { playScanTone(scanAudio.current); setScanInput(code); void lookupBarcodeByCode(code).then(() => setScanInput("")); }} />}
       {mode === "scan" && (selected || unknownBarcode) && <div className="toolbar scan-again">
-        <button type="button" className="button primary" onClick={() => { setSelected(undefined); setUnknownBarcode(""); setScanInput(""); setCameraRound((n) => n + 1); }}>
+        <button type="button" className="button primary" onClick={() => { setSelected(undefined); setUnknownBarcode(""); setScanInput(""); setScanEvidence(""); setCameraRound((n) => n + 1); }}>
           <Camera size={18} /> สแกนชิ้นถัดไป
         </button>
       </div>}
@@ -834,6 +874,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
               <div><dt>คงเหลือ</dt><dd>{product.quantity} {product.baseUnit}</dd></div>
               <div><dt>ขั้นต่ำ</dt><dd>{product.minStock} {product.baseUnit}</dd></div>
               <div><dt>รหัส</dt><dd>{product.sku}</dd></div>
+              {product.expiryDate && <div><dt>วันหมดอายุ</dt><dd><ExpiryBadge expiryDate={product.expiryDate} /></dd></div>}
             </dl>
             {mode === "products" && <div className="toolbar">
               <button className="button ghost" type="button" disabled={busy} onClick={() => setEditingProduct(product)}>แก้ไขชื่อ / ข้อมูลสินค้า</button>
@@ -845,7 +886,10 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
               <input type="hidden" name="productId" value={product.productId} />
               <label>จำนวนที่เบิก<input type="number" name="quantity" min="1" max={product.quantity} step="1" defaultValue="1" required /></label>
               <label>ผู้เบิก / แผนก / ผู้ป่วย<input name="reference" maxLength={160} placeholder="ไม่บังคับ" /></label>
-              <button className="button primary" disabled={busy}>เบิกของชิ้นนี้</button>
+              <EvidenceCapture photo={scanEvidence} busy={busy} productName={product.productName}
+                onTake={() => setPhotoTarget({ kind: "scanEvidence" })}
+                onFile={(file) => void run(() => evidenceFromFile(file, { kind: "scanEvidence" }))} />
+              <button className="button primary" disabled={busy || !scanEvidence}>เบิกของชิ้นนี้</button>
             </form>
           </section>}
           {photoControls(product, mode === "products")}
@@ -884,7 +928,8 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       }); }} />}
     <BusyOverlay busy={busy} />
     {success && <SuccessCheck key={success.key} message={success.message} detail={success.detail} onDone={closeSuccess} />}
-    {photoTarget && <PhotoCamera onCapture={handlePhotoCaptured} onClose={() => setPhotoTarget(undefined)} />}
+    {photoTarget && <PhotoCamera title={photoTarget.kind === "evidence" || photoTarget.kind === "scanEvidence" ? "ถ่ายรูปวันหมดอายุข้างกล่อง" : undefined}
+      onCapture={handlePhotoCaptured} onClose={() => setPhotoTarget(undefined)} />}
     {cropping && <PhotoCropper key={cropping.src} src={cropping.src}
       onDone={(jpeg) => applyPhoto(cropping.target, jpeg)}
       onCancel={() => { const { target } = cropping; setCropping(undefined); setPhotoTarget(target); }} />}

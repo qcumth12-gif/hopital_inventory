@@ -5,6 +5,8 @@ export type FakeOptions = {
   oneBarcodePerProduct?: boolean;
   /** Storage content types refused, like a bucket's allowed_mime_types leaving them out. */
   refusedTypes?: string[];
+  /** Stand-in for database functions. */
+  rpc?: (name: string, args: Row, tables: Record<string, Row[]>) => { data: unknown; error: { code: string; message: string } | null };
   /** Files already in storage, by "bucket/path". */
   files?: Record<string, Buffer>;
   foreignKeys?: { table: string; column: string; references: string; onDelete: "restrict" | "cascade" | "set null" }[] };
@@ -26,6 +28,7 @@ export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions
       select() { return b; },
       eq(c: string, v: unknown) { filters.push((r) => r[c] === v); return b; },
       is(c: string, v: unknown) { filters.push((r) => (r[c] ?? null) === v); return b; },
+      in(c: string, v: unknown[]) { filters.push((r) => v.includes(r[c])); return b; },
       lt(c: string, v: string) { filters.push((r) => String(r[c]) < v); return b; },
       order() { return b; }, range() { return b; }, limit() { return b; },
       update(p: Row) { op = "update"; patch = p; return b; },
@@ -53,7 +56,10 @@ export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions
         }
         return { data: single ? inserting[0] : inserting, error: null };
       }
-      if (op === "update") { match.forEach((r) => Object.assign(r, patch)); return { data: match, error: null }; }
+      if (op === "update") {
+        match.forEach((r) => Object.assign(r, patch));
+        return { data: single ? (match[0] ? { ...match[0] } : null) : match, error: null };
+      }
       if (op === "delete") {
         for (const r of match) {
           for (const fk of fks.filter((f) => f.references === table)) {
@@ -95,9 +101,10 @@ export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions
           const file = files[`${bucket}/${path}`];
           return file ? { data: new Blob([new Uint8Array(file)]), error: null } : { data: null, error: { message: "not found" } };
         },
+        createSignedUrls: async (paths: string[]) => ({ data: paths.map((path) => ({ path, signedUrl: `https://signed/${bucket}/${path}`, error: null })), error: null }),
         createSignedUrl: async (path: string) => ({ data: { signedUrl: `https://signed/${bucket}/${path}` }, error: null }),
       }) },
-      rpc: async () => ({ data: null, error: { code: "XX", message: "rpc not faked" } }),
+      rpc: async (name: string, args: Row) => options.rpc ? options.rpc(name, args, tables) : { data: null, error: { code: "XX", message: "rpc not faked" } },
     },
     tables,
     removed,

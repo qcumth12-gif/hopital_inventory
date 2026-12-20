@@ -902,3 +902,45 @@ h1, h2, h3, .brand-text strong, .page-header h1, .hero h1 { font-family: var(--f
 .scanner-inline .scanner-hint { font-size: 15px; }
 .scan-again { justify-content: center; margin: 4px 0 16px; }
 @media (max-width: 800px) { .scanner-inline .scanner-video-wrap { aspect-ratio: 3 / 4; } }
+
+/* Expiry date badge. */
+.expiry-badge { display: inline-flex; align-items: center; gap: 4px; width: fit-content; margin-top: 4px; padding: 2px 8px; border-radius: 99px;
+  font-size: 12px; font-weight: 600; background: #eef3f6; color: #4a6072; white-space: nowrap; }
+.expiry-badge.soon { background: #fff0d5; color: #9a5d10; }
+.expiry-badge.expired { background: #fbe5e4; color: #b3261e; }
+.stock-name .expiry-badge { display: flex; }
+
+/* Photo of the expiry date on the box, needed to withdraw. */
+.evidence-capture { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; grid-column: 1 / -1; padding: 10px 12px; border: 1px dashed #e0b25c;
+  border-radius: 12px; background: #fffaf0; }
+.evidence-capture.has-photo { border-style: solid; border-color: #bfe3dc; background: #f1faf8; }
+.evidence-capture img { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+.evidence-need { flex: 1 1 200px; font-size: 14px; color: #9a5d10; }
+.evidence-ok { flex: 1 1 auto; display: inline-flex; align-items: center; gap: 5px; font-size: 14px; color: var(--teal); font-weight: 600; }
+.evidence-actions { display: flex; gap: 8px; margin-left: auto; }
+.evidence-actions .button { min-height: 40px; }
+.withdraw-cart-list li { flex-wrap: wrap; }
+.withdraw-cart-list .evidence-capture.compact { flex-basis: 100%; padding: 8px 10px; }
+.evidence-missing { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; background: #fff0d5; color: #9a5d10; font-size: 14px; }
+.summary-evidence { width: 32px; height: 32px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+
+/* Admin review of withdrawals. */
+.review-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.review-list li { display: grid; grid-template-columns: 84px 1fr auto; gap: 14px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--white); }
+.review-list li.is-done { background: #f7fafb; }
+.review-photo { width: 84px; height: 84px; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #eef3f6; cursor: zoom-in; display: grid; place-items: center; color: var(--muted); }
+.review-photo img { width: 100%; height: 100%; object-fit: cover; }
+.review-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.review-body strong { font-size: 16px; color: var(--navy); }
+.review-qty { font-size: 15px; color: var(--coral, #c0392b); font-weight: 600; }
+.review-body small { font-size: 13px; color: var(--muted); }
+.review-ack { display: inline-flex; align-items: center; gap: 4px; color: var(--teal) !important; }
+.review-ok { white-space: nowrap; }
+.review-viewer img { max-height: 70vh; object-fit: contain; }
+.review-viewer figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+@media (max-width: 560px) {
+  .review-list li { grid-template-columns: 72px 1fr; }
+  .review-photo { width: 72px; height: 72px; }
+  .review-ok { grid-column: 1 / -1; width: 100%; justify-content: center; }
+}

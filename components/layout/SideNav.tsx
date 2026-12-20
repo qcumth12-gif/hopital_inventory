@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type CSSProperties } from "react";
 import {
-  Boxes, History, LayoutDashboard, Menu, PackageCheck, PackageMinus, PackagePlus, PanelLeftClose, PanelLeftOpen,
+  Boxes, ClipboardCheck, History, LayoutDashboard, Menu, PackageCheck, PackageMinus, PackagePlus, PanelLeftClose, PanelLeftOpen,
   ScanLine, ShieldCheck, Users, X, type LucideIcon,
 } from "lucide-react";
 
@@ -22,6 +22,7 @@ export const staffNav: NavItem[] = [
 export const adminNav: NavItem[] = [
   { href: "/admin", label: "ศูนย์ควบคุม", icon: ShieldCheck },
   { href: "/admin/transactions", label: "ประวัติรับ-เบิก", icon: History },
+  { href: "/admin/withdrawals", label: "ตรวจการเบิก", icon: ClipboardCheck },
   { href: "/admin/users", label: "จัดการผู้ใช้", icon: Users },
 ];
 

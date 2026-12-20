@@ -63,4 +63,22 @@ describe("WithdrawCart", () => {
     expect(screen.getAllByTestId("cart-line")).toHaveLength(1);
     expect(screen.getByRole("spinbutton", { name: "จำนวน หน้ากาก" })).toHaveValue(2);
   });
+
+  it("needs a photo of each box's expiry date before the summary", () => {
+    function EvidenceHarness() {
+      const [cart, setCart] = useState<CartItem[]>([]);
+      const [selectedId, setSelectedId] = useState("");
+      return <WithdrawCart products={products} cart={cart} onCartChange={setCart} selectedId={selectedId} onSelect={setSelectedId}
+        onLookupBarcode={vi.fn()} onScan={vi.fn()} busy={false} onConfirm={vi.fn()}
+        onEvidence={(id) => setCart((lines) => lines.map((l) => l.productId === id ? { ...l, evidence: "/9j/AA" } : l))} />;
+    }
+    render(<EvidenceHarness />);
+    add("ถุงมือ", "1");
+    expect(screen.getByRole("button", { name: "ตกลง" })).toBeDisabled();
+    expect(screen.getByRole("status", { name: "" })).toHaveTextContent(/ยังขาด 1 รายการ/);
+    fireEvent.click(screen.getByRole("button", { name: "ถ่ายรูปวันหมดอายุ ถุงมือ" }));
+    expect(screen.getByText(/มีรูปหลักฐานแล้ว/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ตกลง" })).toBeEnabled();
+  });
 });
+

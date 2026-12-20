@@ -11,8 +11,9 @@ describe("ProductEditDialog", () => {
     fireEvent.change(screen.getByLabelText(/ชื่อสิ่งของ/), { target: { value: "สบู่เหลว 500 ml" } });
     fireEvent.change(screen.getByLabelText(/รหัสสินค้า/), { target: { value: "MTH-0100" } });
     fireEvent.change(screen.getByLabelText("ยอดขั้นต่ำ"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText(/วันหมดอายุ/), { target: { value: "2027-06-30" } });
     fireEvent.click(screen.getByRole("button", { name: "บันทึกข้อมูล" }));
-    expect(onSave).toHaveBeenCalledWith({ productId: "a", sku: "MTH-0100", productName: "สบู่เหลว 500 ml", category: "เวชภัณฑ์", baseUnit: "ชิ้น", minStock: 2 });
+    expect(onSave).toHaveBeenCalledWith({ productId: "a", sku: "MTH-0100", productName: "สบู่เหลว 500 ml", category: "เวชภัณฑ์", baseUnit: "ชิ้น", minStock: 2, expiryDate: "2027-06-30" });
   });
 
   it("shows the photo and barcode sections it is given", () => {

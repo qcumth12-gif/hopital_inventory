@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import { useId, type FormEvent, type ReactNode } from "react";
 import { ChoiceField } from "./ChoiceField";
 
-type Editable = { productId: string; sku: string; productName: string; category: string; baseUnit: string; minStock: number };
+type Editable = { productId: string; sku: string; productName: string; category: string; baseUnit: string; minStock: number; expiryDate?: string };
 export type ProductChanges = Editable;
 
 /**
@@ -24,6 +24,7 @@ export function ProductEditDialog({ product, busy, categoryOptions = [], unitOpt
       productId: product.productId, sku: String(f.get("sku")).trim() || product.sku,
       productName: String(f.get("productName")), category: String(f.get("category")),
       baseUnit: String(f.get("baseUnit")), minStock: Number(f.get("minStock")),
+      expiryDate: String(f.get("expiryDate") ?? ""),
     });
   }
   return (
@@ -40,6 +41,7 @@ export function ProductEditDialog({ product, busy, categoryOptions = [], unitOpt
             <ChoiceField label="หมวดหมู่" name="category" maxLength={100} options={categoryOptions} defaultValue={product.category} />
             <ChoiceField label="หน่วยนับ" name="baseUnit" maxLength={50} options={unitOptions} defaultValue={product.baseUnit} />
             <label>ยอดขั้นต่ำ<input name="minStock" type="number" min="0" step="1" required defaultValue={product.minStock} /></label>
+            <label>วันหมดอายุ (ถ้ามี)<input name="expiryDate" type="date" defaultValue={product.expiryDate ?? ""} /></label>
           </div>
         </form>
         {barcode}

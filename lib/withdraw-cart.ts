@@ -1,6 +1,10 @@
 export type CartProduct = { productId: string; productName: string; baseUnit: string; quantity: number };
 /** One line to withdraw. `quantity` is the amount to take; `requestId` makes a retry safe. */
-export type CartItem = { productId: string; productName: string; baseUnit: string; quantity: number; requestId?: string };
+export type CartItem = {
+  productId: string; productName: string; baseUnit: string; quantity: number; requestId?: string;
+  /** Withdrawals: photo (JPEG base64) of the expiry date on the box. */
+  evidence?: string;
+};
 
 export function addToCart(cart: CartItem[], product: CartProduct, quantity: number): CartItem[] {
   if (!Number.isInteger(quantity) || quantity < 1) return cart;

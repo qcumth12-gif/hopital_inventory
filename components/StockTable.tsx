@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ExpiryBadge } from "./ExpiryBadge";
 import { Pencil, Trash2, CircleAlert, CircleCheck, ImageIcon, PackageX, Plus, ScanLine, Search } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { STOCK_LABEL, stockState, type StockState } from "@/lib/stock-status";
@@ -10,6 +11,8 @@ export type StockProduct = {
   baseUnit: string; quantity: number; minStock: number;
   /** Short-lived link to the product photo, when it has one. */
   photoUrl?: string;
+  /** YYYY-MM-DD, when set. */
+  expiryDate?: string;
 };
 
 type Props = {
@@ -142,7 +145,7 @@ export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithC
                       )}
                     </td>
                     <td data-label="รหัส" className="stock-sku">{p.sku}</td>
-                    <td data-label="ชื่อ" className="stock-name">{p.productName}<small>{p.category}</small></td>
+                    <td data-label="ชื่อ" className="stock-name">{p.productName}<small>{p.category}</small><ExpiryBadge expiryDate={p.expiryDate} /></td>
                     <td data-label="คงเหลือ" className="num stock-qty">{number.format(p.quantity)}</td>
                     <td data-label="หน่วย">{p.baseUnit}</td>
                     <td data-label="ขั้นต่ำ" className="num">{number.format(p.minStock)}</td>

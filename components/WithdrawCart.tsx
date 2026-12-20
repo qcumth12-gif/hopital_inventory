@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { addToCart, cartProblems, removeFromCart, setCartQuantity, type CartItem } from "@/lib/withdraw-cart";
 import { ProductPicker, type PickerProduct } from "./ProductPicker";
 import { ProductThumb } from "./ProductThumb";
+import { EvidenceCapture } from "./EvidenceCapture";
 
 export type MovementKind = "withdraw" | "receive";
 
@@ -25,10 +26,13 @@ type Props = {
   busy: boolean;
   /** Called after the user confirms the summary. */
   onConfirm(reference: string): void;
+  /** Withdrawals: take / choose the photo of the expiry date on a line's box. */
+  onEvidence?(productId: string): void;
+  onEvidenceFile?(productId: string, file: File): void;
 };
 
 /** Build a list of products to withdraw or receive, review and adjust it, then confirm once. */
-export function MovementCart({ kind = "withdraw", products, cart, onCartChange, selectedId, onSelect, onLookupBarcode, onScan, busy, onConfirm }: Props) {
+export function MovementCart({ kind = "withdraw", products, cart, onCartChange, selectedId, onSelect, onLookupBarcode, onScan, busy, onConfirm, onEvidence, onEvidenceFile }: Props) {
   const [quantity, setQuantity] = useState("1");
   const [reference, setReference] = useState("");
   const [reviewing, setReviewing] = useState(false);
@@ -39,6 +43,10 @@ export function MovementCart({ kind = "withdraw", products, cart, onCartChange, 
   const problems = kind === "withdraw" ? cartProblems(cart, products)
     : cart.filter((i) => !Number.isInteger(i.quantity) || i.quantity < 1).map((i) => `${i.productName}: จำนวนต้องเป็นเลขเต็มตั้งแต่ 1`);
   const total = cart.length;
+  // A withdrawal needs a photo of each box's expiry date before it can be confirmed.
+  const needsEvidence = kind === "withdraw" && !!onEvidence;
+  const missingEvidence = needsEvidence ? cart.filter((i) => !i.evidence) : [];
+  const blocked = problems.length > 0 || missingEvidence.length > 0;
 
   // Scan or tap a product, then type the amount straight away.
   const qtyRef = useRef<HTMLInputElement>(null);
@@ -87,17 +95,21 @@ export function MovementCart({ kind = "withdraw", products, cart, onCartChange, 
               </div>
               <button type="button" className="withdraw-cart-remove" aria-label={`ลบ ${item.productName}`}
                 onClick={() => onCartChange(removeFromCart(cart, item.productId))}><Trash2 size={16} /></button>
+              {needsEvidence && <EvidenceCapture compact photo={item.evidence} busy={busy} productName={item.productName}
+                onTake={() => onEvidence?.(item.productId)} onFile={(file) => onEvidenceFile?.(item.productId, file)} />}
             </li>
           ))}
         </ul>
       )}
       {problems.length > 0 && <div className="inline-error" role="alert">{problems.map((p) => <p key={p}>{p}</p>)}</div>}
+      {missingEvidence.length > 0 && <p className="evidence-missing" role="status">
+        ถ่ายรูปวันหมดอายุข้างกล่องให้ครบก่อนกดตกลง (ยังขาด {missingEvidence.length} รายการ)</p>}
 
       <label className="withdraw-cart-ref">{t.ref}
         <input value={reference} maxLength={160} placeholder="ไม่บังคับ" onChange={(e) => setReference(e.target.value)} />
       </label>
       <div className="toolbar">
-        <button type="button" className="button primary" disabled={busy || !total || problems.length > 0} onClick={() => setReviewing(true)}>ตกลง</button>
+        <button type="button" className="button primary" disabled={busy || !total || blocked} onClick={() => setReviewing(true)}>ตกลง</button>
       </div>
 
       {reviewing && (
@@ -109,7 +121,12 @@ export function MovementCart({ kind = "withdraw", products, cart, onCartChange, 
               <thead><tr><th>สินค้า</th><th className="num">จำนวน</th><th aria-label="ลบ" /></tr></thead>
               <tbody>{cart.map((item) => (
                 <tr key={item.productId}>
-                  <td><span className="summary-product"><ProductThumb photoUrl={photoOf(item.productId)} name={item.productName} size={32} />{item.productName}</span></td>
+                  <td><span className="summary-product">
+                    {item.evidence
+                      // eslint-disable-next-line @next/next/no-img-element -- local data URL
+                      ? <img className="summary-evidence" src={`data:image/jpeg;base64,${item.evidence}`} alt={`รูปวันหมดอายุ ${item.productName}`} />
+                      : <ProductThumb photoUrl={photoOf(item.productId)} name={item.productName} size={32} />}
+                    {item.productName}</span></td>
                   <td className="num">
                     <input className="summary-qty" type="number" min="1" step="1" aria-label={`จำนวน ${item.productName}`} value={item.quantity}
                       onChange={(e) => onCartChange(setCartQuantity(cart, item.productId, Number(e.target.value)))} /> {item.baseUnit}
@@ -125,7 +142,7 @@ export function MovementCart({ kind = "withdraw", products, cart, onCartChange, 
             {problems.length > 0 && <div className="inline-error" role="alert">{problems.map((p) => <p key={p}>{p}</p>)}</div>}
             <div className="toolbar">
               <button type="button" className="button ghost" onClick={() => setReviewing(false)}>กลับไปแก้ไข</button>
-              <button type="button" className="button primary" disabled={busy || !total || problems.length > 0} onClick={() => { setReviewing(false); onConfirm(reference.trim()); }}>
+              <button type="button" className="button primary" disabled={busy || !total || blocked} onClick={() => { setReviewing(false); onConfirm(reference.trim()); }}>
                 {t.confirm} {total} รายการ
               </button>
             </div>
