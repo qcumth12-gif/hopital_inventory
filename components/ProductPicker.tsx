@@ -1,10 +1,11 @@
 "use client";
 
 import { ProductThumb } from "./ProductThumb";
+import type { Lot } from "@/lib/lots";
 import { ScanLine, Search } from "lucide-react";
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 
-export type PickerProduct = { productId: string; sku: string; productName: string; baseUnit: string; quantity: number; photoUrl?: string; category?: string; barcode?: string; barcodes?: string[] };
+export type PickerProduct = { productId: string; sku: string; productName: string; baseUnit: string; quantity: number; photoUrl?: string; category?: string; barcode?: string; barcodes?: string[]; lots?: Lot[]; expiryDate?: string };
 
 type Props = {
   products: PickerProduct[];

@@ -33,7 +33,7 @@ const MAX_INT = 2_147_483_647;
 // Codes the database functions raise on purpose; anything else is an internal error.
 const DATABASE_CODES = new Set([
   "INVALID_QUANTITY", "REQUEST_CONFLICT", "PRODUCT_NOT_FOUND", "INSUFFICIENT_STOCK", "DUPLICATE_SKU",
-  "USER_ALREADY_EXISTS", "USER_NOT_FOUND", "INVALID_ROLE", "LAST_ADMIN_REQUIRED",
+  "USER_ALREADY_EXISTS", "USER_NOT_FOUND", "INVALID_ROLE", "LAST_ADMIN_REQUIRED", "INVALID_LOTS", "LOTS_EXCEED_STOCK",
 ]);
 
 type Body = Record<string, unknown>;
@@ -229,9 +229,9 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
     case "listProducts": {
       const rows = await selectAll<ProductRow>((from, to) => db.from("products").select(PRODUCT_COLUMNS)
         .eq("active", true).order("created_at").order("sku").range(from, to));
-      const [photos, barcodes] = await Promise.all([photoUrls(db), barcodesByProduct(db)]);
+      const [photos, barcodes, lots] = await Promise.all([photoUrls(db), barcodesByProduct(db), lotsByProduct(db)]);
       return { items: rows.map((row) => ({
-        ...publicProduct(row), photoUrl: photos.get(row.product_id),
+        ...withLots(publicProduct(row), lots.get(row.product_id) ?? []), photoUrl: photos.get(row.product_id),
         barcode: barcodes.get(row.product_id)?.[0], barcodes: barcodes.get(row.product_id) ?? [],
       })) };
     }
@@ -329,6 +329,7 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
       // Same fingerprint layout as the Apps Script ledger, so migrated request IDs still match.
       const fingerprint = JSON.stringify(type === "IN" ? { productId, quantity, reference } : { type, productId, quantity, reference });
       const requestId = warehouseText(body.requestId, 100);
+      const lots = type === "IN" ? receivedLots(body.lots, quantity) : [];
       // A withdrawal needs a photo of the expiry date on the box; it is stored before the stock moves.
       const evidencePath = type === "OUT" ? await storeEvidence(db, requestId, body.evidenceJpeg) : "";
       const transaction = check(await db.rpc("warehouse_record_movement", {
@@ -340,14 +341,24 @@ async function performAction(db: SupabaseClient, body: Body, actor: UserRow): Pr
         p_fingerprint: fingerprint,
         p_actor: actor.line_user_id,
       }));
+      const movedId = (transaction as { transactionId?: string } | null)?.transactionId;
+      const picks = movedId ? await applyLots(db, movedId, productId, type, quantity, lots) : [];
       if (evidencePath) {
-        const transactionId = (transaction as { transactionId?: string } | null)?.transactionId;
+        const transactionId = movedId;
         if (!transactionId) throw new Error("Movement has no id");
         // A retried request keeps the evidence it already has.
         check(await db.from("withdrawal_evidence").upsert({ transaction_id: transactionId, file_path: evidencePath },
           { onConflict: "transaction_id", ignoreDuplicates: true }));
       }
-      return { transaction };
+      return { transaction, picks };
+    }
+    case "setProductLots": {
+      const productId = warehouseText(body.productId, 100);
+      const lots = lotList(body.lots);
+      const saved = await db.rpc("warehouse_set_lots", { p_product_id: productId, p_lots: lots });
+      if (missingFunction(saved.error)) fail("LOTS_NEEDS_SQL");
+      check(saved);
+      return { productId, lots: (await lotsByProduct(db, productId)).get(productId) ?? [] };
     }
     case "listWithdrawals":
       return listWithdrawals(db);
@@ -453,6 +464,78 @@ async function storeEvidence(db: SupabaseClient, requestId: string, jpeg: unknow
   return path;
 }
 
+export type Lot = { expiryDate?: string; quantity: number };
+
+/** The lots functions are missing until the 2026-12-21 lots SQL update (42883 / PGRST202). */
+const missingFunction = (error: PostgrestError | null) => !!error && (error.code === "42883" || error.code === "PGRST202");
+
+/** Lots as sent by a form: [{expiryDate: "" | YYYY-MM-DD, quantity ≥ 1}], at most 50. */
+function lotList(value: unknown): { expiryDate: string; quantity: number }[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > 50) fail("INVALID_LOTS");
+  return value.map((lot) => {
+    if (!lot || typeof lot !== "object") fail("INVALID_LOTS");
+    const { expiryDate, quantity } = lot as { expiryDate?: unknown; quantity?: unknown };
+    return { expiryDate: expiryValue(expiryDate ?? "") ?? "", quantity: warehouseInteger(quantity, 1) };
+  });
+}
+
+/** A receipt's lots; together they may not exceed what is received (the rest has no date). */
+function receivedLots(value: unknown, quantity: number) {
+  const lots = lotList(value);
+  if (lots.reduce((sum, lot) => sum + lot.quantity, 0) > quantity) fail("INVALID_LOTS");
+  return lots;
+}
+
+/** Adds a receipt's lots or takes a withdrawal from the earliest-expiring lots. Skipped before the SQL update. */
+async function applyLots(db: SupabaseClient, transactionId: string, productId: string, type: "IN" | "OUT", quantity: number,
+  lots: { expiryDate: string; quantity: number }[]): Promise<Lot[]> {
+  const result = await db.rpc("warehouse_apply_lots", {
+    p_transaction_id: transactionId, p_product_id: productId, p_type: type, p_quantity: quantity, p_lots: lots,
+  });
+  if (missingFunction(result.error)) return [];
+  const picks = (check(result) ?? []) as { expiryDate?: string | null; quantity: number }[];
+  return picks.map((pick) => ({ expiryDate: pick.expiryDate ?? undefined, quantity: pick.quantity }));
+}
+
+/** Product id → its lots still holding stock, earliest expiry first (undated last). */
+async function lotsByProduct(db: SupabaseClient, productId?: string): Promise<Map<string, Lot[]>> {
+  const map = new Map<string, Lot[]>();
+  let rows: { product_id: string; expiry_date: string | null; quantity: number; created_at: string }[];
+  try {
+    rows = await selectAll((from, to) => {
+      let q = db.from("stock_lots").select("product_id, expiry_date, quantity, created_at").gt("quantity", 0);
+      if (productId) q = q.eq("product_id", productId);
+      return q.order("product_id").range(from, to);
+    });
+  } catch (cause) {
+    // Before the lots SQL update there is no table: no lots yet.
+    if (cause instanceof Error && /stock_lots|PGRST205|42P01/.test(cause.message)) return map;
+    throw cause;
+  }
+  rows.sort((a, b) => (a.expiry_date ?? "9999").localeCompare(b.expiry_date ?? "9999") || a.created_at.localeCompare(b.created_at));
+  for (const row of rows) {
+    map.set(row.product_id, [...(map.get(row.product_id) ?? []), { expiryDate: row.expiry_date ?? undefined, quantity: row.quantity }]);
+  }
+  return map;
+}
+
+/**
+ * A product with its lots. Stock not in any lot (received before lots existed) is an undated
+ * remainder. The product's expiry date is its earliest dated lot, else the one set on the product.
+ */
+function withLots<T extends { quantity: number; expiryDate?: string }>(product: T, lots: Lot[]) {
+  const counted = lots.reduce((sum, lot) => sum + lot.quantity, 0);
+  const all = counted < product.quantity ? [...lots, { quantity: product.quantity - counted }] : lots;
+  const merged: Lot[] = [];
+  for (const lot of all) {
+    const same = merged.find((m) => m.expiryDate === lot.expiryDate);
+    if (same) same.quantity += lot.quantity; else merged.push({ ...lot });
+  }
+  const earliest = merged.find((lot) => lot.expiryDate)?.expiryDate;
+  return { ...product, lots: merged, expiryDate: earliest ?? product.expiryDate };
+}
+
 type EvidenceRow = { transaction_id: string; file_path: string; created_at: string; acknowledged_at: string | null; acknowledged_by: string | null };
 
 /** Withdrawals with their expiry-date photo, for the admin to review: waiting ones first, then the newest. */
@@ -533,7 +616,8 @@ async function barcodeAction(db: SupabaseClient, body: Body): Promise<Result> {
     const product = check(await db.from("products").select(PRODUCT_COLUMNS)
       .eq("product_id", match.product_id).eq("active", true).maybeSingle<ProductRow>());
     if (!product) fail("BARCODE_NOT_FOUND");
-    return { item: { ...publicProduct(product), photoUrl: await photoUrlOf(db, product.product_id), barcode: code } };
+    const lots = (await lotsByProduct(db, product.product_id)).get(product.product_id) ?? [];
+    return { item: { ...withLots(publicProduct(product), lots), photoUrl: await photoUrlOf(db, product.product_id), barcode: code } };
   }
 
   const product = await activeProduct(db, body.productId);

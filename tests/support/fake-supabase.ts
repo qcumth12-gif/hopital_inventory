@@ -29,6 +29,7 @@ export function fakeSupabase(tables: Record<string, Row[]>, options: FakeOptions
       eq(c: string, v: unknown) { filters.push((r) => r[c] === v); return b; },
       is(c: string, v: unknown) { filters.push((r) => (r[c] ?? null) === v); return b; },
       in(c: string, v: unknown[]) { filters.push((r) => v.includes(r[c])); return b; },
+      gt(c: string, v: number) { filters.push((r) => Number(r[c]) > v); return b; },
       lt(c: string, v: string) { filters.push((r) => String(r[c]) < v); return b; },
       order() { return b; }, range() { return b; }, limit() { return b; },
       update(p: Row) { op = "update"; patch = p; return b; },

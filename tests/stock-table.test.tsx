@@ -19,6 +19,15 @@ describe("StockTable", () => {
     expect(screen.getAllByTestId("stock-skeleton")).toHaveLength(6);
   });
 
+  it("numbers the rows and counts the products shown", () => {
+    render(<StockTable products={items} onShowPhoto={noop} onLookupBarcode={vi.fn()} />);
+    expect(rows().map((row) => row.querySelector(".stock-index")?.textContent)).toEqual(["1", "2", "3"]);
+    expect(screen.getByText(/สินค้าทั้งหมด/)).toHaveTextContent("สินค้าทั้งหมด 3 รายการ");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ถุงมือ" } });
+    expect(rows()[0].querySelector(".stock-index")).toHaveTextContent("1");
+    expect(screen.getByText(/สินค้าทั้งหมด/)).toHaveTextContent("สินค้าทั้งหมด 1 รายการ (จาก 3 รายการ)");
+  });
+
   it("shows an empty state", () => {
     render(<StockTable products={[]} onShowPhoto={noop} onLookupBarcode={vi.fn()} />);
     expect(screen.getByText("ยังไม่มีสินค้าในคลัง")).toBeInTheDocument();

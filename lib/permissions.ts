@@ -5,7 +5,7 @@
 const STAFF_ACTIONS = new Set([
   "getCurrentUser", "getDashboard", "listMonthMovements", "lookupBarcode", "getProductPhoto", "withdrawStock",
   "listProducts", "createProduct", "updateProduct", "deleteProduct",
-  "setProductPhoto", "allocateBarcode", "registerBarcode", "removeBarcode", "attachBarcodePng", "receiveStock",
+  "setProductPhoto", "allocateBarcode", "registerBarcode", "removeBarcode", "attachBarcodePng", "receiveStock", "setProductLots",
 ]);
 
 export function canPerform(role: string, action: string) {

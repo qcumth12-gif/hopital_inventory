@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, CalendarDays } from "lucide-react";
+import { Bell, CalendarClock, CalendarDays, PackageX } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { CalendarWidget, type CalendarRow } from "@/components/CalendarWidget";
 import { bangkokDate } from "@/lib/calendar";
@@ -29,6 +29,8 @@ function crumbs(pathname: string): string[] {
 export function TopBar() {
   const pathname = usePathname();
   const [low, setLow] = useState(0);
+  const [expiring, setExpiring] = useState(0);
+  const [alertsOpen, setAlertsOpen] = useState(false);
   const [today, setToday] = useState("");
   const [calendar, setCalendar] = useState(false);
   const closeCalendar = useCallback(() => setCalendar(false), []);
@@ -37,8 +39,9 @@ export function TopBar() {
     // Set after mount so the server and browser render the same HTML.
     queueMicrotask(() => setToday(formatThaiDate(new Date())));
     function onAlerts(event: Event) {
-      const count = (event as CustomEvent<{ low?: number }>).detail?.low;
-      if (typeof count === "number") setLow(count);
+      const detail = (event as CustomEvent<{ low?: number; expiring?: number }>).detail;
+      if (typeof detail?.low === "number") setLow(detail.low);
+      if (typeof detail?.expiring === "number") setExpiring(detail.expiring);
     }
     window.addEventListener("warehouse-alerts", onAlerts);
     return () => window.removeEventListener("warehouse-alerts", onAlerts);
@@ -54,10 +57,24 @@ export function TopBar() {
         </button>
       )}
       {calendar && <CalendarWidget today={bangkokDate(new Date().toISOString())} load={loadMonth} onClose={closeCalendar} />}
-      <Link href="/stock?status=low" className="topbar-bell" aria-label={low ? `แจ้งเตือน ${low} รายการ` : "แจ้งเตือน"}>
-        <Bell size={20} aria-hidden="true" />
-        {low > 0 && <span className="bell-badge" aria-hidden="true">{low > 99 ? "99+" : low}</span>}
-      </Link>
+      <div className="topbar-alerts">
+        <button type="button" className="topbar-bell" aria-haspopup="menu" aria-expanded={alertsOpen}
+          aria-label={low + expiring ? `แจ้งเตือน ${low + expiring} รายการ` : "แจ้งเตือน"} onClick={() => setAlertsOpen((v) => !v)}>
+          <Bell size={20} aria-hidden="true" />
+          {low + expiring > 0 && <span className="bell-badge" aria-hidden="true">{low + expiring > 99 ? "99+" : low + expiring}</span>}
+        </button>
+        {alertsOpen && <>
+          <div className="alerts-backdrop" onClick={() => setAlertsOpen(false)} />
+          <div className="alerts-menu" role="menu" aria-label="แจ้งเตือน">
+            <Link role="menuitem" href="/stock?status=expiring" onClick={() => setAlertsOpen(false)} className={expiring ? "has-alert" : undefined}>
+              <CalendarClock size={18} aria-hidden="true" /><span>ใกล้หมดอายุ / หมดอายุ<small>ภายใน 3 เดือน</small></span><b>{expiring}</b>
+            </Link>
+            <Link role="menuitem" href="/stock?status=low" onClick={() => setAlertsOpen(false)} className={low ? "has-alert" : undefined}>
+              <PackageX size={18} aria-hidden="true" /><span>สต็อกต่ำ<small>ต่ำกว่ายอดขั้นต่ำ</small></span><b>{low}</b>
+            </Link>
+          </div>
+        </>}
+      </div>
     </div>
   );
 }

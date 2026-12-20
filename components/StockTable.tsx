@@ -4,15 +4,19 @@ import Link from "next/link";
 import { ExpiryBadge } from "./ExpiryBadge";
 import { Pencil, Trash2, CircleAlert, CircleCheck, ImageIcon, PackageX, Plus, ScanLine, Search } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
-import { STOCK_LABEL, stockState, type StockState } from "@/lib/stock-status";
+import { STOCK_LABEL, stockState, type StockFilter } from "@/lib/stock-status";
+import { needsExpiryAlert } from "@/lib/expiry";
+import { bangkokDay } from "@/lib/thai-date";
+import type { Lot } from "@/lib/lots";
 
 export type StockProduct = {
   productId: string; sku: string; productName: string; category: string;
   baseUnit: string; quantity: number; minStock: number;
   /** Short-lived link to the product photo, when it has one. */
   photoUrl?: string;
-  /** YYYY-MM-DD, when set. */
+  /** YYYY-MM-DD, when set: the earliest expiry among its lots. */
   expiryDate?: string;
+  lots?: Lot[];
 };
 
 type Props = {
@@ -22,7 +26,7 @@ type Props = {
   onLookupBarcode(code: string): Promise<StockProduct | undefined>;
   /** Opens the camera; resolves with the scanned code, or undefined if closed. */
   onScanWithCamera?: () => Promise<string | undefined>;
-  initialStatus?: StockState;
+  initialStatus?: StockFilter;
   /** Shows a shortcut to the add-product form. */
   canAddProduct?: boolean;
   /** When given, each row gets edit and delete buttons. */
@@ -38,7 +42,8 @@ const normalize = (text: string) => text.trim().toLowerCase();
 export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithCamera, initialStatus, canAddProduct, onEdit, onDelete }: Props) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
-  const [status, setStatus] = useState<StockState | "">(initialStatus ?? "");
+  const [status, setStatus] = useState<StockFilter | "">(initialStatus ?? "");
+  const today = bangkokDay(new Date());
   const [barcodeHit, setBarcodeHit] = useState<{ query: string; product: StockProduct }>();
   const [lookupMessage, setLookupMessage] = useState("");
 
@@ -53,8 +58,8 @@ export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithC
     return (products ?? []).filter((p) =>
       (!q || normalize(p.productName).includes(q) || normalize(p.sku).includes(q)) &&
       (!category || p.category === category) &&
-      (!status || stockState(p) === status));
-  }, [products, query, category, status, barcodeHit]);
+      (!status || (status === "expiring" ? needsExpiryAlert(p, today) : stockState(p) === status)));
+  }, [products, query, category, status, barcodeHit, today]);
 
   async function lookup(code: string) {
     const clean = code.trim();
@@ -100,11 +105,12 @@ export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithC
           <option value="">ทุกหมวดหมู่</option>
           {categories.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
-        <select aria-label="สถานะ" value={status} onChange={(e) => setStatus(e.target.value as StockState | "")}>
+        <select aria-label="สถานะ" value={status} onChange={(e) => setStatus(e.target.value as StockFilter | "")}>
           <option value="">ทุกสถานะ</option>
           <option value="low">{STOCK_LABEL.low}</option>
           <option value="near">{STOCK_LABEL.near}</option>
           <option value="ok">{STOCK_LABEL.ok}</option>
+          <option value="expiring">ใกล้หมดอายุ / หมดอายุ (3 เดือน)</option>
         </select>
       </form>
       {lookupMessage && <p className="stock-note" role="status">{lookupMessage}</p>}
@@ -117,21 +123,28 @@ export function StockTable({ products, onShowPhoto, onLookupBarcode, onScanWithC
         </div>
       ) : (
         <div className="stock-table-wrap">
+          {products && (
+            <p className="stock-count" role="status">
+              สินค้าทั้งหมด <strong>{number.format(visible.length)}</strong> รายการ
+              {visible.length !== products.length && <> (จาก {number.format(products.length)} รายการ)</>}
+            </p>
+          )}
           <table className="stock-table">
             <thead>
-              <tr><th>รูป</th><th>รหัส</th><th>ชื่อ</th><th className="num">คงเหลือ</th><th>หน่วย</th><th className="num">ขั้นต่ำ</th><th>สถานะ</th>{onEdit && <th aria-label="จัดการ" />}</tr>
+              <tr><th className="num stock-index-head">ลำดับ</th><th>รูป</th><th>รหัส</th><th>ชื่อ</th><th className="num">คงเหลือ</th><th>หน่วย</th><th className="num">ขั้นต่ำ</th><th>สถานะ</th>{onEdit && <th aria-label="จัดการ" />}</tr>
             </thead>
             <tbody>
               {!products && Array.from({ length: 6 }, (_, i) => (
                 <tr key={i} data-testid="stock-skeleton" className="stock-skeleton" aria-hidden="true">
-                  {Array.from({ length: onEdit ? 8 : 7 }, (_, j) => <td key={j}><span /></td>)}
+                  {Array.from({ length: onEdit ? 9 : 8 }, (_, j) => <td key={j}><span /></td>)}
                 </tr>
               ))}
-              {visible.map((p) => {
+              {visible.map((p, index) => {
                 const state = stockState(p);
                 const Icon = STATE_ICON[state];
                 return (
                   <tr key={p.productId} data-testid="stock-row">
+                    <td data-label="ลำดับ" className="num stock-index">{number.format(index + 1)}</td>
                     <td data-label="รูป">
                       {p.photoUrl ? (
                         <button type="button" className="stock-photo has-photo" onClick={() => onShowPhoto(p)} aria-label={`ดูรูป ${p.productName}`}>

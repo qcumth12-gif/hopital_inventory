@@ -1,5 +1,5 @@
-/** Days before the expiry date when a product counts as "expiring soon". */
-export const EXPIRY_SOON_DAYS = 30;
+/** Days before the expiry date when a product counts as "expiring soon" (3 months). */
+export const EXPIRY_SOON_DAYS = 90;
 
 export type ExpiryState = "expired" | "soon" | "ok";
 
@@ -8,7 +8,7 @@ export function daysUntil(expiry: string, today: string): number {
   return Math.round((Date.parse(`${expiry}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
 }
 
-/** Expired (the day itself counts as expired), within 30 days, or fine; undefined with no date. */
+/** Expired (the day itself counts as expired), within 3 months, or fine; undefined with no date. */
 export function expiryState(expiry: string | undefined, today: string): ExpiryState | undefined {
   if (!expiry) return undefined;
   const days = daysUntil(expiry, today);
@@ -26,4 +26,11 @@ export function expiryLabel(expiry: string, today: string): string {
   if (days <= 0) return "หมดอายุแล้ว";
   if (days <= EXPIRY_SOON_DAYS) return `อีก ${days} วันหมดอายุ`;
   return `หมดอายุ ${formatExpiry(expiry)}`;
+}
+
+/** A product with stock that is expired or expires within 3 months (by its lots, else its date). */
+export function needsExpiryAlert(product: { quantity: number; expiryDate?: string; lots?: { expiryDate?: string; quantity: number }[] }, today: string): boolean {
+  if (product.quantity <= 0) return false;
+  const dates = product.lots?.length ? product.lots.filter((lot) => lot.quantity > 0).map((lot) => lot.expiryDate) : [product.expiryDate];
+  return dates.some((date) => { const state = expiryState(date, today); return state === "expired" || state === "soon"; });
 }

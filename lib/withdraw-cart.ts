@@ -4,6 +4,8 @@ export type CartItem = {
   productId: string; productName: string; baseUnit: string; quantity: number; requestId?: string;
   /** Withdrawals: photo (JPEG base64) of the expiry date on the box. */
   evidence?: string;
+  /** Receipts: how many boxes expire when (rows of the form; the rest has no date). */
+  lots?: { expiryDate: string; quantity: string }[];
 };
 
 export function addToCart(cart: CartItem[], product: CartProduct, quantity: number): CartItem[] {

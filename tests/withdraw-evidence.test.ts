@@ -4,6 +4,7 @@ import sharp from "sharp";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runWarehouseAction } from "@/lib/warehouse-service";
 import { fakeSupabase, type FakeOptions } from "./support/fake-supabase";
+import { fakeLotsRpc } from "./support/fake-lots";
 
 const ADMIN = "U" + "a".repeat(32);
 const STAFF = "U" + "b".repeat(32);
@@ -23,7 +24,7 @@ function setup(options: FakeOptions = {}) {
     product_photos: [],
   }, {
     rpc: (name, args, tables) => {
-      if (name !== "warehouse_record_movement") return { data: null, error: { code: "XX", message: name } };
+      if (name !== "warehouse_record_movement") return fakeLotsRpc(name, args, tables);
       const saved = tables.inventory_transactions.find((t) => t.request_id === args.p_request_id);
       const row = saved ?? { transaction_id: `t${++seq}`, request_id: args.p_request_id, created_at: "2026-12-21T03:00:00Z", product_id: args.p_product_id,
         product_name: "Syringe 1 ml", quantity: args.p_quantity, reference: args.p_reference, actor_line_user_id: args.p_actor };

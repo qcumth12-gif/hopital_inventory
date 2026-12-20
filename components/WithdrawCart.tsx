@@ -6,6 +6,8 @@ import { addToCart, cartProblems, removeFromCart, setCartQuantity, type CartItem
 import { ProductPicker, type PickerProduct } from "./ProductPicker";
 import { ProductThumb } from "./ProductThumb";
 import { EvidenceCapture } from "./EvidenceCapture";
+import { PickHint } from "./PickHint";
+import { LotRows } from "./LotRows";
 
 export type MovementKind = "withdraw" | "receive";
 
@@ -40,8 +42,11 @@ export function MovementCart({ kind = "withdraw", products, cart, onCartChange, 
   const selected = products.find((p) => p.productId === selectedId);
   const t = TEXT[kind];
   // Receiving has no stock limit; only whole numbers from 1.
+  const lotTotal = (item: CartItem) => (item.lots ?? []).reduce((sum, row) => sum + (Number(row.quantity) || 0), 0);
   const problems = kind === "withdraw" ? cartProblems(cart, products)
-    : cart.filter((i) => !Number.isInteger(i.quantity) || i.quantity < 1).map((i) => `${i.productName}: จำนวนต้องเป็นเลขเต็มตั้งแต่ 1`);
+    : cart.flatMap((i) => !Number.isInteger(i.quantity) || i.quantity < 1 ? [`${i.productName}: จำนวนต้องเป็นเลขเต็มตั้งแต่ 1`]
+      : lotTotal(i) > i.quantity ? [`${i.productName}: จำนวนตามวันหมดอายุเกินจำนวนที่รับ`] : []);
+  const productOf = (productId: string) => products.find((p) => p.productId === productId);
   const total = cart.length;
   // A withdrawal needs a photo of each box's expiry date before it can be confirmed.
   const needsEvidence = kind === "withdraw" && !!onEvidence;
@@ -95,6 +100,10 @@ export function MovementCart({ kind = "withdraw", products, cart, onCartChange, 
               </div>
               <button type="button" className="withdraw-cart-remove" aria-label={`ลบ ${item.productName}`}
                 onClick={() => onCartChange(removeFromCart(cart, item.productId))}><Trash2 size={16} /></button>
+              {kind === "withdraw" && <PickHint lots={productOf(item.productId)?.lots} quantity={item.quantity} unit={item.baseUnit} />}
+              {kind === "receive" && <LotRows unit={item.baseUnit} total={item.quantity}
+                rows={item.lots ?? [{ expiryDate: "", quantity: String(item.quantity) }]}
+                onChange={(rows) => onCartChange(cart.map((line) => line.productId === item.productId ? { ...line, lots: rows } : line))} />}
               {needsEvidence && <EvidenceCapture compact photo={item.evidence} busy={busy} productName={item.productName}
                 onTake={() => onEvidence?.(item.productId)} onFile={(file) => onEvidenceFile?.(item.productId, file)} />}
             </li>
@@ -126,7 +135,8 @@ export function MovementCart({ kind = "withdraw", products, cart, onCartChange, 
                       // eslint-disable-next-line @next/next/no-img-element -- local data URL
                       ? <img className="summary-evidence" src={`data:image/jpeg;base64,${item.evidence}`} alt={`รูปวันหมดอายุ ${item.productName}`} />
                       : <ProductThumb photoUrl={photoOf(item.productId)} name={item.productName} size={32} />}
-                    {item.productName}</span></td>
+                    {item.productName}</span>
+                    {kind === "withdraw" && <PickHint lots={productOf(item.productId)?.lots} quantity={item.quantity} unit={item.baseUnit} />}</td>
                   <td className="num">
                     <input className="summary-qty" type="number" min="1" step="1" aria-label={`จำนวน ${item.productName}`} value={item.quantity}
                       onChange={(e) => onCartChange(setCartQuantity(cart, item.productId, Number(e.target.value)))} /> {item.baseUnit}

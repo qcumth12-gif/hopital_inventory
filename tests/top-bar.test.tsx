@@ -11,19 +11,23 @@ describe("TopBar", () => {
     expect(screen.getByRole("navigation", { name: "ตำแหน่งหน้า" })).toHaveTextContent("ผู้ดูแลระบบ › รับเข้าคลัง");
   });
 
-  it("shows the low-stock count on the bell", () => {
+  it("counts low-stock and expiring products on the bell, and lists both", () => {
     pathname = "/";
     render(<TopBar />);
-    act(() => { window.dispatchEvent(new CustomEvent("warehouse-alerts", { detail: { low: 3 } })); });
-    const bell = screen.getByRole("link", { name: "แจ้งเตือน 3 รายการ" });
-    expect(bell).toHaveTextContent("3");
-    expect(bell).toHaveAttribute("href", "/stock?status=low");
+    act(() => { window.dispatchEvent(new CustomEvent("warehouse-alerts", { detail: { low: 3, expiring: 2 } })); });
+    const bell = screen.getByRole("button", { name: "แจ้งเตือน 5 รายการ" });
+    expect(bell).toHaveTextContent("5");
+    fireEvent.click(bell);
+    const menu = screen.getByRole("menu", { name: "แจ้งเตือน" });
+    expect(screen.getByRole("menuitem", { name: /ใกล้หมดอายุ/ })).toHaveAttribute("href", "/stock?status=expiring");
+    expect(screen.getByRole("menuitem", { name: /สต็อกต่ำ/ })).toHaveAttribute("href", "/stock?status=low");
+    expect(menu).toBeInTheDocument();
   });
 
-  it("hides the badge when nothing is low", () => {
+  it("hides the badge when there is nothing to report", () => {
     render(<TopBar />);
-    act(() => { window.dispatchEvent(new CustomEvent("warehouse-alerts", { detail: { low: 0 } })); });
-    expect(screen.getByRole("link", { name: "แจ้งเตือน" })).not.toHaveTextContent(/\d/);
+    act(() => { window.dispatchEvent(new CustomEvent("warehouse-alerts", { detail: { low: 0, expiring: 0 } })); });
+    expect(screen.getByRole("button", { name: "แจ้งเตือน" })).not.toHaveTextContent(/\d/);
   });
 
   it("opens the receive/withdraw calendar from the date", async () => {

@@ -64,6 +64,25 @@ describe("Dashboard", () => {
     expect(rows()).toBe(90);
   });
 
+  it("draws one pair of bars per day, sized against the axis top", () => {
+    render(<Dashboard {...base} />);
+    const days = screen.getAllByTestId("bar-day");
+    expect(days).toHaveLength(30);
+    const [inBar, outBar] = Array.from(days[29].querySelectorAll<HTMLElement>(".bar"));
+    expect(inBar).toHaveClass("series-in");
+    expect(outBar).toHaveClass("series-out");
+    expect(inBar.style.height).toBe("89%"); // 89 on a 0–100 axis
+    expect(outBar.style.height).toBe("1%");
+  });
+
+  it("shows the day's numbers when a bar column is chosen with the keyboard", () => {
+    render(<Dashboard {...base} />);
+    const plot = screen.getByRole("img", { name: /แผนภูมิแท่ง/ });
+    fireEvent.keyDown(plot, { key: "ArrowLeft" });
+    expect(screen.getAllByTestId("bar-day")[29]).toHaveClass("active");
+    expect(within(plot).getByRole("status")).toHaveTextContent("รับเข้า 89");
+  });
+
   it("lists three alerts, worst first, filling with normal items", () => {
     render(<Dashboard {...base} />);
     const items = within(screen.getByRole("region", { name: "แจ้งเตือนสำคัญ" })).getAllByRole("listitem");
