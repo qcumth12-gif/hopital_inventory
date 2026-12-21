@@ -17,6 +17,11 @@ describe("LoginView", () => {
     expect(screen.getByRole("contentinfo")).toHaveTextContent("โรงพยาบาลมหาวชิราลงกรณธัญบุรี");
   });
 
+  it("credits MTH QCU under the footer", () => {
+    render(<LoginView status="signed-out" lineUserId="" onSignIn={vi.fn()} />);
+    expect(screen.getByText("Powered by MTH QCU")).toBeInTheDocument();
+  });
+
   it("welcomes the user and explains what the system does", () => {
     render(<LoginView status="error" lineUserId="" onSignIn={vi.fn()} />);
     expect(screen.getByRole("heading", { name: "เข้าสู่ระบบ" })).toBeInTheDocument();

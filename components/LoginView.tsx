@@ -2,7 +2,7 @@
 
 import { BriefcaseMedical, Check, CircleAlert, Clock, Copy, Heart } from "lucide-react";
 import { useState } from "react";
-import { hospitalName } from "@/lib/branding";
+import { hospitalName, poweredBy } from "@/lib/branding";
 import { HospitalBranding } from "./login/HospitalBranding";
 import { LineLoginButton } from "./login/LineLoginButton";
 import { AuthorizationNotice } from "./login/AuthorizationNotice";
@@ -52,6 +52,7 @@ export function LoginView({ status, lineUserId, onSignIn }: { status: LoginStatu
         <span className="login-blob" aria-hidden="true" />
         <LoginCard status={status} lineUserId={lineUserId} onSignIn={onSignIn} />
         <footer className="login-footer"><Heart size={16} aria-hidden="true" /> {hospitalName}</footer>
+        <p className="powered-by login-powered">{poweredBy}</p>
       </section>
     </main>
   );

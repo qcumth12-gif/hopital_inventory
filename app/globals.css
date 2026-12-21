@@ -319,6 +319,11 @@ button, a { -webkit-tap-highlight-color: transparent; }
   background: linear-gradient(180deg, #eaf6fc 40%, rgba(234,246,252,0)), url("/images/hospital.svg") center bottom / 170% auto no-repeat, #eaf6fc; }
 .sidebar-card p { margin: 6px 0 0; color: var(--navy); font-weight: 600; }
 .sidebar-collapsed .sidebar-card { display: none; }
+.powered-by { margin: 14px 0 0; text-align: center; font-size: 12px; letter-spacing: .04em; color: var(--muted); opacity: .8; }
+.sidebar-powered { margin: 10px 0 2px; }
+.sidebar-collapsed .sidebar-powered { display: none; }
+.mobile-menu-sheet .powered-by { margin-top: 18px; }
+.login-powered { position: relative; z-index: 1; margin: -18px 0 0; font-size: 12.5px; color: #4f6f80; }
 .user-menu { position: relative; }
 .user-menu summary { list-style: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--muted); cursor: pointer; }
 .user-menu summary::-webkit-details-marker { display: none; }

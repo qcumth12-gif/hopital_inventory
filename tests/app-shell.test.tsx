@@ -20,6 +20,14 @@ describe("AppShell", () => {
     expect(screen.getByText("เนื้อหา")).toBeInTheDocument();
   });
 
+  it("credits MTH QCU under the sidebar and in the mobile menu", async () => {
+    render(<AppShell><div /></AppShell>);
+    expect(screen.getByText("Powered by MTH QCU")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("navigation", { name: "เมนูมือถือ" })).getByRole("button", { name: "เมนู" }));
+    const sheet = await screen.findByRole("dialog", { name: "เมนูทั้งหมด" });
+    expect(within(sheet).getByText("Powered by MTH QCU")).toBeInTheDocument();
+  });
+
   it("marks the open page as current", () => {
     render(<AppShell><div /></AppShell>);
     const side = screen.getByRole("navigation", { name: "เมนูหลัก" });
