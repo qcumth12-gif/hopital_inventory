@@ -6,7 +6,7 @@ import { PoweredBy } from "../PoweredBy";
 import { useEffect, useState, type CSSProperties } from "react";
 import {
   Boxes, ClipboardCheck, History, LayoutDashboard, Menu, PackageCheck, PackageMinus, PackagePlus, PanelLeftClose, PanelLeftOpen,
-  ScanLine, ShieldCheck, Users, X, type LucideIcon,
+  ScanLine, Users, X, type LucideIcon,
 } from "lucide-react";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
@@ -21,7 +21,6 @@ export const staffNav: NavItem[] = [
 ];
 
 export const adminNav: NavItem[] = [
-  { href: "/admin", label: "ศูนย์ควบคุม", icon: ShieldCheck },
   { href: "/admin/transactions", label: "ประวัติรับ-เบิก", icon: History },
   { href: "/admin/withdrawals", label: "ตรวจการเบิก", icon: ClipboardCheck },
   { href: "/admin/users", label: "จัดการผู้ใช้", icon: Users },
@@ -34,7 +33,7 @@ export const NAV_LABELS: Record<string, string> = Object.fromEntries(
 );
 
 function isActive(pathname: string, href: string) {
-  if (href === "/" || href === "/admin") return pathname === href;
+  if (href === "/") return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 

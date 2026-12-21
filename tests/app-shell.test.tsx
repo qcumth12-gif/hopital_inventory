@@ -49,6 +49,8 @@ describe("AppShell", () => {
     localStorage.setItem("wh_profile", JSON.stringify({ displayName: "ก", role: "ADMIN" }));
     render(<AppShell><div /></AppShell>);
     expect(await screen.findByRole("link", { name: "จัดการผู้ใช้" })).toBeInTheDocument();
+    // "ศูนย์ควบคุม" was the same page as ภาพรวม, so it is gone.
+    expect(screen.queryByRole("link", { name: "ศูนย์ควบคุม" })).toBeNull();
   });
 
   it("gives everyone a mobile bar with receive and a menu button", () => {
