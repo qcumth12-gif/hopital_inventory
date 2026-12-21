@@ -38,18 +38,4 @@ describe("WebP product photos", () => {
     expect(db.uploaded[0]).toMatch(/\.jpg$/);
   });
 
-  it("converts old photos and removes the JPEGs", async () => {
-    const files = { "product-photos/p1/a.jpg": await jpeg(), "product-photos/p2/b.jpg": await jpeg() };
-    const { db, act } = setup([{ product_id: "p1", file_path: "p1/a.jpg" }, { product_id: "p2", file_path: "p2/b.jpg" }], { files });
-    const result = await act({ action: "convertPhotosToWebp" }) as { converted: number; remaining: number; savedBytes: number };
-    expect(result).toMatchObject({ converted: 2, remaining: 0 });
-    expect(result.savedBytes).toBeGreaterThan(0);
-    expect(db.tables.product_photos.every((row) => String(row.file_path).endsWith(".webp"))).toBe(true);
-    expect(db.removed.sort()).toEqual(["product-photos/p1/a.jpg", "product-photos/p2/b.jpg"]);
-  });
-
-  it("asks for the SQL update when the bucket refuses WebP", async () => {
-    const { act } = setup([{ product_id: "p1", file_path: "p1/a.jpg" }], { files: { "product-photos/p1/a.jpg": await jpeg() }, refusedTypes: ["image/webp"] });
-    await expect(act({ action: "convertPhotosToWebp" })).rejects.toThrow("WEBP_NEEDS_SQL");
-  });
 });

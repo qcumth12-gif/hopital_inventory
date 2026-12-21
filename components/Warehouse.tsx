@@ -16,7 +16,6 @@ import { barcodePlan, labelTitle } from "@/lib/barcode-label";
 import { isEan13 } from "@/lib/ean13";
 import { cleanScannedCode, MAX_BARCODE_LENGTH } from "@/lib/scanned-code";
 import { saveFile } from "@/lib/save-file";
-import { isOldPhoto } from "@/lib/photo-format";
 import { StockTable } from "./StockTable";
 import { PhotoViewer } from "./PhotoViewer";
 import { listenForSoundUnlock, playScanTone, playSuccessTone, unlockScanSound } from "@/lib/scan-sound";
@@ -94,7 +93,6 @@ const messages: Record<string, string> = {
   LOTS_EXCEED_STOCK: "จำนวนตามวันหมดอายุรวมกันเกินจำนวนที่มีในสต็อก",
   LOTS_NEEDS_SQL: "ยังแยกวันหมดอายุตามกล่องไม่ได้: รัน SQL ไฟล์ 20261221000001_stock_lots.sql ใน Supabase ก่อน",
   INVALID_DATE: "วันที่ไม่ถูกต้อง",
-  WEBP_NEEDS_SQL: "พื้นที่เก็บรูปยังไม่รับไฟล์ WebP: รัน SQL ไฟล์ 20261212000002_webp_photos.sql ใน Supabase ก่อน",
   ONE_BARCODE_ONLY: "ฐานข้อมูลยังรับได้สินค้าละ 1 บาร์โค้ด: รัน SQL ไฟล์ 20261212000001_multiple_barcodes.sql ใน Supabase ก่อน",
   USER_ALREADY_EXISTS: "บัญชีนี้มีอยู่ในระบบแล้ว",
 };
@@ -499,24 +497,6 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     });
   }
 
-  /** Converts every stored JPEG product photo to WebP, a batch per request until none are left. */
-  function convertOldPhotos() {
-    void run(async () => {
-      let converted = 0;
-      let failed = 0;
-      let saved = 0;
-      for (let round = 0; round < 50; round++) {
-        const batch = await callWarehouse<{ converted: number; failed: number; savedBytes: number; remaining: number }>("convertPhotosToWebp", {});
-        converted += batch.converted;
-        failed += batch.failed;
-        saved += batch.savedBytes;
-        if (!batch.remaining || batch.converted === 0) break;
-      }
-      setNotice(`แปลงรูปเป็น WebP แล้ว ${converted} รูป ประหยัดพื้นที่ ${(saved / 1024).toFixed(0)} KB${failed ? ` (แปลงไม่ได้ ${failed} รูป)` : ""}`);
-      await reload();
-    });
-  }
-
   /** Saves each line in turn; lines already done leave the list, so a retry only sends the rest. */
   function confirmMovement(kind: MovementKind, reference: string) {
     const [lines, setLines] = kind === "withdraw" ? [cart, setCart] : [receiveCart, setReceiveCart];
@@ -833,10 +813,6 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
       </div>}
       {mode === "scan" && unknownBarcode && <UnknownBarcode barcode={unknownBarcode} />}
       {mode === "products" && <MissingBarcodes products={products} busy={busy} onGenerateAll={generateAll} />}
-      {mode === "products" && actor?.role === "ADMIN" && products.some((p) => isOldPhoto(p.photoUrl)) && <div className="barcode-banner">
-        <span role="status"><Camera size={18} aria-hidden="true" /> รูปสินค้าแบบเดิม (JPEG) {products.filter((p) => isOldPhoto(p.photoUrl)).length} รูป แปลงเป็น WebP เพื่อให้โหลดไวและประหยัดพื้นที่</span>
-        <button type="button" className="button primary" disabled={busy} onClick={convertOldPhotos}>แปลงเป็น WebP ทั้งหมด</button>
-      </div>}
       {(mode === "products" || mode === "scan") &&
         (mode === "scan" ? selected ? [selected] : [] : products).map(product => <details key={product.productId} className={`warehouse-product${mode === "scan" ? " scan-result" : ""}`} open={mode === "scan"}>
           <ProductSummary product={product} onShowPhoto={() => void run(() => showPhoto(product))} />
