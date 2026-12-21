@@ -19,6 +19,7 @@ import { saveFile } from "@/lib/save-file";
 import { isOldPhoto } from "@/lib/photo-format";
 import { StockTable } from "./StockTable";
 import { PhotoViewer } from "./PhotoViewer";
+import { listenForSoundUnlock, playScanTone, playSuccessTone, unlockScanSound } from "@/lib/scan-sound";
 import { SuccessCheck, successMessage } from "./SuccessCheck";
 import { BusyOverlay } from "./BusyOverlay";
 import { MovementCart, WithdrawCart, type MovementKind } from "./WithdrawCart";
@@ -64,35 +65,6 @@ type PhotoTarget =
   | { kind: "evidence"; productId: string }
   | { kind: "scanEvidence" };
 
-function playScanTone(audio: AudioContext | null) {
-  playTone(audio, 1800, 0);
-}
-
-/** Two rising notes for a completed action. */
-function playSuccessTone(audio: AudioContext | null) {
-  playTone(audio, 880, 0);
-  playTone(audio, 1320, 0.12);
-}
-
-function playTone(audio: AudioContext | null, frequency: number, delay: number) {
-  if (!audio || audio.state !== "running") return;
-  const tone = audio.createOscillator();
-  const volume = audio.createGain();
-  const start = audio.currentTime + delay;
-
-  tone.frequency.setValueAtTime(frequency, start);
-  volume.gain.setValueAtTime(0, start);
-  volume.gain.linearRampToValueAtTime(0.12, start + 0.008);
-  volume.gain.exponentialRampToValueAtTime(0.001, start + 0.105);
-  tone.connect(volume);
-  volume.connect(audio.destination);
-  tone.onended = () => {
-    tone.disconnect();
-    volume.disconnect();
-  };
-  tone.start(start);
-  tone.stop(start + 0.11);
-}
 const titles = {
   overview: "ภาพรวมคลังเวชภัณฑ์", stock: "ยอดคงเหลือในคลัง", products: "เพิ่มสินค้า", receive: "รับสินค้าเข้าคลัง",
   withdraw: "เบิกของออกจากคลัง", users: "จัดการผู้ใช้", scan: "ค้นหาด้วยบาร์โค้ด",
@@ -227,7 +199,6 @@ async function resizePhoto(file: File) {
 
 export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?: StockFilter }) {
   const [productsLoaded, setProductsLoaded] = useState(false);
-  const scanAudio = useRef<AudioContext | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const categoryOptions = choiceOptions(products.map((p) => p.category), DEFAULT_CATEGORIES);
   const unitOptions = choiceOptions(products.map((p) => p.baseUnit), DEFAULT_UNITS);
@@ -265,28 +236,17 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     const message = successMessage(action);
     if (!message) return;
     setSuccess((prev) => ({ message, detail, key: (prev?.key ?? 0) + 1 }));
-    playSuccessTone(scanAudio.current);
+    playSuccessTone();
   };
   const closePreview = useCallback(() => setPreview(undefined), []);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ key: string; id: string; receiveId: string }>();
-  useEffect(() => () => {
-    const audio = scanAudio.current;
-    scanAudio.current = null;
-    if (audio) void audio.close().catch(() => {});
-  }, []);
+  // The scan page opens the camera without a tap, so switch the beep on at any earlier tap.
+  useEffect(() => { listenForSoundUnlock(); }, []);
 
-  function prepareScanAudio() {
-    try {
-      scanAudio.current ??= new AudioContext();
-      // Unlock audio while the scanner's Enter or the button click is still active.
-      if (scanAudio.current.state !== "running") void scanAudio.current.resume().catch(() => {});
-    } catch {
-      // Browsers without Web Audio can still look up the item.
-    }
-  }
+  const prepareScanAudio = unlockScanSound;
   const reload = useCallback(async () => {
     // One request per page: every reply also carries the signed-in user (actor).
     const action = mode === "users" ? "listUsers" : mode === "transactions" ? "listTransactions" : mode === "withdrawals" ? "listWithdrawals"
@@ -480,7 +440,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
     const target = scanTarget;
     setScanTarget(undefined);
     if (!target) return;
-    playScanTone(scanAudio.current);
+    playScanTone();
     if (target.kind === "stockSearch") {
       target.resolve(code);
     } else if (target.kind === "lookup") {
@@ -865,7 +825,7 @@ export function Warehouse({ mode, initialStatus }: { mode: Mode; initialStatus?:
         }}
         onPick={(product) => { setUnknownBarcode(""); setSelected(product); setScanInput(""); }} />}
       {mode === "scan" && !selected && !unknownBarcode && !scanInput.trim() && <BarcodeCamera key={cameraRound} inline title="สแกนบาร์โค้ด"
-        onDetected={(code) => { playScanTone(scanAudio.current); setScanInput(code); void lookupBarcodeByCode(code).then(() => setScanInput("")); }} />}
+        onDetected={(code) => { playScanTone(); setScanInput(code); void lookupBarcodeByCode(code).then(() => setScanInput("")); }} />}
       {mode === "scan" && (selected || unknownBarcode) && <div className="toolbar scan-again">
         <button type="button" className="button primary" onClick={() => { setSelected(undefined); setUnknownBarcode(""); setScanInput(""); setScanEvidence(""); setScanQty("1"); setCameraRound((n) => n + 1); }}>
           <Camera size={18} /> สแกนชิ้นถัดไป
