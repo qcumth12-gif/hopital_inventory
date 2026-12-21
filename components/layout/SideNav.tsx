@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { poweredBy } from "@/lib/branding";
+import { PoweredBy } from "../PoweredBy";
 import { useEffect, useState, type CSSProperties } from "react";
 import {
   Boxes, ClipboardCheck, History, LayoutDashboard, Menu, PackageCheck, PackageMinus, PackagePlus, PanelLeftClose, PanelLeftOpen,
@@ -178,7 +178,7 @@ export function MobileNav() {
               <p className="nav-group">ผู้ดูแลระบบ</p>
               <div className="mobile-menu-grid">{adminNav.map(tile)}</div>
             </>}
-            <p className="powered-by">{poweredBy}</p>
+            <PoweredBy />
           </div>
         </div>
       )}

@@ -10,6 +10,9 @@ beforeEach(() => {
   pathname = "/stock";
 });
 
+const poweredLine = (_: string, el: Element | null) =>
+  !!el?.classList.contains("powered-by") && el.textContent?.replace(/\s+/g, " ").trim() === "Powered by MTH QCU";
+
 describe("AppShell", () => {
   it("shows the hospital identity and core staff navigation", () => {
     render(<AppShell><div>เนื้อหา</div></AppShell>);
@@ -22,10 +25,10 @@ describe("AppShell", () => {
 
   it("credits MTH QCU under the sidebar and in the mobile menu", async () => {
     render(<AppShell><div /></AppShell>);
-    expect(screen.getByText("Powered by MTH QCU")).toBeInTheDocument();
+    expect(screen.getByText(poweredLine)).toBeInTheDocument();
     fireEvent.click(within(screen.getByRole("navigation", { name: "เมนูมือถือ" })).getByRole("button", { name: "เมนู" }));
     const sheet = await screen.findByRole("dialog", { name: "เมนูทั้งหมด" });
-    expect(within(sheet).getByText("Powered by MTH QCU")).toBeInTheDocument();
+    expect(within(sheet).getByText(poweredLine)).toBeInTheDocument();
   });
 
   it("marks the open page as current", () => {

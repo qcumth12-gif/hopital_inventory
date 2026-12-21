@@ -5,7 +5,8 @@ import { HeartHandshake } from "lucide-react";
 import { MobileNav, SideNav } from "./SideNav";
 import { TopBar } from "./TopBar";
 import type { ReactNode } from "react";
-import { careNameEn, careNameTh, hospitalName, poweredBy } from "@/lib/branding";
+import { careNameEn, careNameTh, hospitalName } from "@/lib/branding";
+import { PoweredBy } from "../PoweredBy";
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
@@ -22,7 +23,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <HeartHandshake size={34} />
           <p>ร่วมดูแลด้วยหัวใจ<br />เพื่อคุณภาพชีวิตที่ดีกว่า</p>
         </div>
-        <p className="powered-by sidebar-powered">{poweredBy}</p>
+        <PoweredBy className="sidebar-powered" />
 
       </aside>
 

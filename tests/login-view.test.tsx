@@ -4,6 +4,9 @@ import { LoginView } from "@/components/LoginView";
 
 const id = "U" + "a".repeat(32);
 
+const poweredLine = (_: string, el: Element | null) =>
+  !!el?.classList.contains("powered-by") && el.textContent?.replace(/\s+/g, " ").trim() === "Powered by MTH QCU";
+
 describe("LoginView", () => {
   it("shows the hospital branding, heading with highlight, features and slogan", () => {
     render(<LoginView status="signed-out" lineUserId="" onSignIn={vi.fn()} />);
@@ -19,7 +22,7 @@ describe("LoginView", () => {
 
   it("credits MTH QCU under the footer", () => {
     render(<LoginView status="signed-out" lineUserId="" onSignIn={vi.fn()} />);
-    expect(screen.getByText("Powered by MTH QCU")).toBeInTheDocument();
+    expect(screen.getByText(poweredLine)).toBeInTheDocument();
   });
 
   it("welcomes the user and explains what the system does", () => {

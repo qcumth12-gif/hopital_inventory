@@ -319,7 +319,11 @@ button, a { -webkit-tap-highlight-color: transparent; }
   background: linear-gradient(180deg, #eaf6fc 40%, rgba(234,246,252,0)), url("/images/hospital.svg") center bottom / 170% auto no-repeat, #eaf6fc; }
 .sidebar-card p { margin: 6px 0 0; color: var(--navy); font-weight: 600; }
 .sidebar-collapsed .sidebar-card { display: none; }
-.powered-by { margin: 14px 0 0; text-align: center; font-size: 12px; letter-spacing: .04em; color: var(--muted); opacity: .8; }
+.powered-by { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 14px 0 0; font-size: 12px; letter-spacing: .04em; color: var(--muted); }
+.powered-lead { opacity: .85; }
+.powered-dot { width: 5px; height: 5px; border-radius: 99px; background: linear-gradient(135deg, #0b7f8c, #2aa9c9); box-shadow: 0 0 0 3px rgba(42,169,201,.16); }
+.powered-name { font-weight: 800; letter-spacing: .08em; color: #0b7f8c; background: linear-gradient(90deg, #0b6e7a, #0e8a99 45%, #2aa9c9); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+@media (forced-colors: active) { .powered-name { -webkit-text-fill-color: currentColor; background: none; } }
 .sidebar-powered { margin: 10px 0 2px; }
 .sidebar-collapsed .sidebar-powered { display: none; }
 .mobile-menu-sheet .powered-by { margin-top: 18px; }
